@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twiggy Genie</title>
+  <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true">T</span><span>Twiggy <strong>Genie</strong></span></div>
+    <div class="topbar-actions">
+      <span id="who" class="who"></span>
+      <button type="button" id="theme" class="btn ghost-light" aria-label="Switch between light and dark">Dark</button>
+      <button type="button" id="logout" class="btn ghost-light" hidden>Log out</button>
+    </div>
+  </header>
+
+  <main id="auth" class="auth" hidden>
+    <section class="card auth-card">
+      <h1 id="auth-title">Order food by just asking</h1>
+      <p class="lead">Tell Genie what you feel like. It finds dishes that fit your diet, allergies and budget, shows you the order, and places it only after you say yes.</p>
+      <form id="auth-form" novalidate>
+        <div class="field signup-only" hidden>
+          <label for="name">Name</label>
+          <input id="name" name="name" autocomplete="name" maxlength="80">
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" aria-describedby="password-hint">
+          <p id="password-hint" class="hint signup-only" hidden>At least 8 characters.</p>
+        </div>
+        <div class="field-row signup-only" hidden>
+          <div class="field">
+            <label for="signup-diet">Diet</label>
+            <select id="signup-diet" name="diet">
+              <option value="nonveg">Non-veg</option>
+              <option value="veg">Vegetarian</option>
+              <option value="eggetarian">Eggetarian</option>
+              <option value="jain">Jain</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="signup-city">City</label>
+            <select id="signup-city" name="city">
+              <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+              <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
+            </select>
+          </div>
+        </div>
+        <p id="auth-error" class="form-error" role="alert" hidden></p>
+        <button type="submit" id="auth-submit" class="btn primary wide">Log in</button>
+      </form>
+      <p class="switch"><span id="switch-text">New to Twiggy?</span>
+        <button type="button" id="switch-mode" class="link">Create an account</button></p>
+    </section>
+  </main>
+
+  <main id="app" class="layout" hidden>
+    <section class="chat card" aria-label="Chat with Genie">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="chips" class="chips" aria-label="Ideas to try"></div>
+      <form id="composer" class="composer">
+        <label class="sr-only" for="msg">Message to Genie</label>
+        <textarea id="msg" rows="1" maxlength="1000" placeholder="Try: something spicy under ₹300, no peanuts"></textarea>
+        <button type="submit" id="send" class="btn primary">Send</button>
+      </form>
+    </section>
+
+    <aside class="side">
+      <section class="card" aria-labelledby="cart-title">
+        <h2 id="cart-title">Your cart</h2>
+        <div id="cart"></div>
+      </section>
+
+      <section class="card" id="order-card" aria-labelledby="order-title" hidden>
+        <h2 id="order-title">Order tracking</h2>
+        <div id="order"></div>
+      </section>
+
+      <section class="card">
+        <details id="profile-box">
+          <summary>Your profile</summary>
+          <form id="profile-form">
+            <p class="hint">Genie never orders anything outside your diet or containing your allergens.</p>
+            <div class="field-row">
+              <div class="field">
+                <label for="diet">Diet</label>
+                <select id="diet" name="diet">
+                  <option value="nonveg">Non-veg</option>
+                  <option value="veg">Vegetarian</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="jain">Jain</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="city">City</label>
+                <select id="city" name="city">
+                  <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+                  <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
+                </select>
+              </div>
+            </div>
+            <fieldset class="checks">
+              <legend>Allergens to avoid</legend>
+              <label><input type="checkbox" name="allergen" value="peanut"> Peanut</label>
+              <label><input type="checkbox" name="allergen" value="tree_nut"> Tree nut</label>
+              <label><input type="checkbox" name="allergen" value="dairy"> Dairy</label>
+              <label><input type="checkbox" name="allergen" value="gluten"> Gluten</label>
+              <label><input type="checkbox" name="allergen" value="soy"> Soy</label>
+              <label><input type="checkbox" name="allergen" value="egg"> Egg</label>
+              <label><input type="checkbox" name="allergen" value="shellfish"> Shellfish</label>
+            </fieldset>
+            <div class="field">
+              <label for="other-allergens">Other allergens</label>
+              <input id="other-allergens" name="other" placeholder="e.g. fish, sesame" aria-describedby="other-hint">
+              <p id="other-hint" class="hint">Checked by dish name only; the menu has no label for these.</p>
+            </div>
+            <div class="field">
+              <label for="address">Delivery address</label>
+              <input id="address" name="address" maxlength="300" autocomplete="street-address">
+            </div>
+            <div class="field">
+              <label for="budget">Budget per order (₹)</label>
+              <input id="budget" name="budget" type="number" min="1" step="1" inputmode="numeric" aria-describedby="budget-hint">
+              <p id="budget-hint" class="hint">Genie asks twice before going over it.</p>
+            </div>
+            <p id="profile-status" class="form-status" role="status"></p>
+            <button type="submit" class="btn primary wide">Save profile</button>
+          </form>
+        </details>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>

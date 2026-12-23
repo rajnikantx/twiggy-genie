@@ -1,0 +1,148 @@
+"""The Genie web page, its static files, and the live order-status feed."""
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import bearer, make_settings
+from twiggy.main import create_app
+from twiggy.web_routes import WEB_DIR
+
+
+def token_for(client, **profile) -> dict:
+    body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru", **profile}
+    return bearer(client.post("/api/eval/token", json=body).json()["token"])
+
+
+def place_order(client, headers) -> dict:
+    client.post("/api/cart/items", headers=headers, json={"dish_id": "D0001"})
+    preview = client.post("/api/orders/preview", headers=headers).json()
+    placed = client.post("/api/orders", headers=headers,
+                         json={"confirmation_id": preview["confirmation_id"]})
+    assert placed.status_code == 201, placed.text
+    return placed.json()
+
+
+def events_of(response) -> list[tuple[str, dict]]:
+    blocks = [block for block in response.text.strip().split("\n\n") if block.startswith("event: ")]
+    return [(block.split("\n")[0][7:], json.loads(block.split("\n")[1][6:])) for block in blocks]
+
+
+# --- the page -------------------------------------------------------------------
+
+def test_the_home_page_is_served_with_a_strict_content_policy(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    policy = response.headers["content-security-policy"]
+    assert "script-src 'self'" in policy and "style-src 'self'" in policy
+    assert "unsafe-inline" not in policy and "frame-ancestors 'none'" in policy
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "Twiggy" in response.text and 'id="composer"' in response.text
+
+
+def test_the_page_has_no_inline_script_or_style_for_the_policy_to_block():
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)", html)        # every script is a file
+    assert "<style" not in html and " style=" not in html and "onclick=" not in html
+    for script in WEB_DIR.glob("*.js"):
+        text = script.read_text(encoding="utf-8")
+        assert "innerHTML" not in text and "outerHTML" not in text, script.name
+        assert "eval(" not in text and "document.write" not in text, script.name
+
+
+def test_every_file_the_page_refers_to_is_served(client):
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    referenced = set(re.findall(r'(?:href|src)="(/static/[^"]+)"', html))
+    assert referenced == {"/static/app.css", "/static/app.js"}
+    for script in WEB_DIR.glob("*.js"):                           # and what the scripts import
+        referenced |= {"/static/" + name for name in
+                       re.findall(r'from "\./([\w.-]+)"', script.read_text(encoding="utf-8"))}
+    assert {"/static/dom.js", "/static/panels.js"} <= referenced
+    for path in sorted(referenced):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        expected = "text/css" if path.endswith(".css") else "javascript"
+        assert expected in response.headers["content-type"], path
+
+
+def test_unknown_paths_and_files_outside_the_web_folder_are_not_served(client):
+    for path in ("/static/nope.js", "/static/../twiggy/config.py", "/static/%2e%2e/README.md",
+                 "/static/..%2f.env.example", "/nope"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_both_colour_schemes_define_the_same_tokens():
+    css = (WEB_DIR / "app.css").read_text(encoding="utf-8")
+    light = set(re.findall(r"(--[\w-]+):", css.split("[data-theme=\"dark\"]")[0]))
+    dark = set(re.findall(r"(--[\w-]+):", css.split("[data-theme=\"dark\"]")[1].split("}")[0]))
+    colours = {name for name in light if not name.startswith(("--radius", "--fast", "--standard"))}
+    assert colours and colours <= dark
+    used = set(re.findall(r"var\((--[\w-]+)\)", css))
+    assert used <= light                                          # no token is used undefined
+
+
+# --- the live order feed ----------------------------------------------------------
+
+def test_the_order_feed_follows_an_order_to_delivery_and_then_ends(db):
+    app = create_app(make_settings(simulator_speed=400.0), db=db)   # the whole lifecycle in 0.3 s
+    with TestClient(app) as client:
+        headers = token_for(client)
+        order = place_order(client, headers)
+        response = client.get(f"/api/orders/{order['order_id']}/events", headers=headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = events_of(response)
+    statuses = [data["status"] for name, data in events if name == "status"]
+    order_of = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+    assert statuses and statuses[-1] == "DELIVERED"
+    assert statuses == sorted(set(statuses), key=order_of.index)     # forward only, no repeats
+    assert events[-1] == ("end", {})
+    assert events[0][1]["order_id"] == order["order_id"] and events[0][1]["total"] == 343
+
+
+def test_the_feed_of_a_cancelled_order_reports_it_and_ends(client):
+    headers = token_for(client)
+    order = place_order(client, headers)
+    client.post(f"/api/orders/{order['order_id']}/cancel", headers=headers)
+    events = events_of(client.get(f"/api/orders/{order['order_id']}/events", headers=headers))
+    assert [(name, data.get("status")) for name, data in events] == [
+        ("status", "CANCELLED"), ("end", None)]
+
+
+def test_the_feed_is_only_for_the_orders_owner(client):
+    owner, other = token_for(client), token_for(client)
+    order = place_order(client, owner)
+    path = f"/api/orders/{order['order_id']}/events"
+    assert client.get(path).status_code == 401
+    refused = client.get(path, headers=other)
+    assert refused.status_code == 404 and refused.json()["error"]["code"] == "NOT_FOUND"
+    assert client.get("/api/orders/ord_missing/events", headers=owner).status_code == 404
+
+
+def test_the_plain_order_route_still_answers_next_to_the_feed(client):
+    headers = token_for(client)
+    order = place_order(client, headers)
+    assert client.get(f"/api/orders/{order['order_id']}", headers=headers).json()["status"] == "PLACED"
+    assert client.get("/api/orders/latest", headers=headers).json()["order_id"] == order["order_id"]
+
+
+# --- the page's sign-in path --------------------------------------------------------
+
+def test_the_session_cookie_from_sign_up_drives_the_api_the_page_uses(new_client):
+    browser = new_client()
+    account = browser.post("/api/auth/signup", headers={"Origin": "http://testserver"}, json={
+        "email": "page@example.com", "password": "correct-horse-9", "name": "Asha",
+        "diet": "veg", "city": "Pune"})
+    assert account.status_code == 201
+    me = browser.get("/api/auth/me").json()                        # cookie only, no header
+    assert me["user"]["name"] == "Asha" and me["profile"]["diet"] == "veg"
+    saved = browser.put("/api/profile", headers={"Origin": "http://testserver"},
+                        json={"allergens": ["peanut", "fish"], "budget": 400, "address": "12 MG Road"})
+    assert saved.status_code == 200 and saved.json()["allergens"] == ["peanut", "fish"]
+    assert browser.get("/api/cart").json()["is_empty"] is True
+    assert browser.post("/api/auth/logout", headers={"Origin": "http://testserver"}).json() == {"ok": True}
+    assert browser.get("/api/auth/me").status_code == 401
