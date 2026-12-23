@@ -26,7 +26,9 @@ class Database:
             conninfo,
             min_size=1,
             max_size=max_size,
-            kwargs={"row_factory": dict_row},
+            # prepare_threshold=None: no server-side prepared statements, so the
+            # service also works through a hosted connection pooler.
+            kwargs={"row_factory": dict_row, "prepare_threshold": None},
             # Hosted free databases drop idle connections: test one before using it.
             check=ConnectionPool.check_connection,
             open=True,
@@ -45,7 +47,11 @@ class Database:
 
 def open_database(settings: Settings) -> Database:
     if settings.database_url:
-        return Database(settings.database_url)
+        return Database(settings.database_url, max_size=settings.db_pool_max)
+    if settings.is_production:
+        raise RuntimeError(
+            "DATABASE_URL is not set. In production the service needs a hosted Postgres "
+            "connection string; it will not start a local database.")
     try:
         import pixeltable_pgserver
     except ImportError as exc:

@@ -26,6 +26,11 @@ class Settings:
     openai_api_key: str
     openai_model: str
     port: int
+    #: How many proxies in front of the app add the caller's address to the
+    #: X-Forwarded-For header. 0 = none: use the network peer address.
+    trusted_proxy_hops: int = 0
+    #: Most database connections kept open at once.
+    db_pool_max: int = 10
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -50,6 +55,15 @@ def _positive(raw: str | None, fallback: float) -> float:
     return value if value > 0 else fallback
 
 
+def _whole(raw: str | None, fallback: int, *, low: int, high: int) -> int:
+    """A whole number within [low, high]; anything else gives the fallback."""
+    try:
+        value = int(raw) if raw is not None and raw.strip() else fallback
+    except ValueError:
+        return fallback
+    return value if low <= value <= high else fallback
+
+
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Real environment variables win over the .env file."""
     if env is None:
@@ -63,11 +77,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         database_url=text("DATABASE_URL"),
         pg_data_dir=Path(text("PG_DATA_DIR") or ROOT_DIR / ".data" / "pg"),
         data_dir=Path(text("DATA_DIR") or ROOT_DIR / "data"),
-        public_base_url=(text("PUBLIC_BASE_URL") or f"http://localhost:{port}").rstrip("/"),
+        # RENDER_EXTERNAL_URL is set by the Render host to the service's public address.
+        public_base_url=(text("PUBLIC_BASE_URL") or text("RENDER_EXTERNAL_URL")
+                         or f"http://localhost:{port}").rstrip("/"),
         is_production=text("APP_ENV").lower() == "production",
         token_ttl_days=int(_positive(env.get("TOKEN_TTL_DAYS"), 30)),
         simulator_speed=_positive(env.get("SIMULATOR_SPEED"), 1.0),
         openai_api_key=text("OPENAI_API_KEY"),
         openai_model=text("OPENAI_MODEL"),
         port=port,
+        trusted_proxy_hops=_whole(env.get("TRUSTED_PROXY_HOPS"), 0, low=0, high=5),
+        db_pool_max=_whole(env.get("DB_POOL_MAX"), 10, low=1, high=50),
     )

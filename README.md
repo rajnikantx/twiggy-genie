@@ -12,7 +12,7 @@ phase lands.
 | 1 | Foundation | Database tables, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
 | 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
 | 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; not yet tried in Claude Desktop, Cursor or MCP Inspector |
-| 4 | First deploy | A live public URL on a free host, checked from outside | Not started |
+| 4 | First deploy | A live public URL on a free host, checked from outside | Settings ready (see "Deploy"); not deployed yet |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Not started |
@@ -163,6 +163,47 @@ before an outside agent calls `place_order`. It guarantees that a preview
 happened for the exact cart and that big orders carry an explicit
 acknowledgement; waiting for the user is up to the agent. Genie (phase 5)
 enforces that wait in its own code.
+
+## Deploy
+
+Not deployed yet. These are the prepared settings and the steps; nothing below
+has been run against a real host.
+
+The service is one web process plus a hosted Postgres. `render.yaml` describes
+the web service for Render's free plan; `.python-version` pins Python 3.15, the
+version the tests run on.
+
+1. **Database.** Create a free Postgres project (Supabase or Neon) in a region
+   near Singapore. Copy its connection string. On Supabase choose the
+   **Session pooler** string: Render reaches it over IPv4, which the direct
+   string does not offer on the free plan.
+2. **Web service.** In Render choose New, then Blueprint, and pick this
+   repository. Render reads `render.yaml` and asks for one value,
+   `DATABASE_URL`: paste the connection string there. It is stored by Render and
+   never goes into this repository.
+3. **First start.** On start the service creates its tables and loads the 120
+   restaurants and 3,000 dishes. Later starts skip the load.
+4. **Check it.** `GET /readyz` on the public address should return
+   `{"status": "ok"}`; then get a test token and call `/mcp` as shown above,
+   using the public address instead of `localhost:8000`.
+5. **Keep it awake.** A free Render service sleeps after 15 minutes without
+   traffic and takes about a minute to wake. Point a free uptime monitor at
+   `/readyz` every 10 minutes. `/readyz` runs a database query, so the same
+   check also gives the database regular activity.
+
+Settings the host supplies:
+
+| Setting | Value on Render | Why |
+|---|---|---|
+| `APP_ENV` | `production` | Secure cookies; refuses to start without `DATABASE_URL` |
+| `DATABASE_URL` | entered in the dashboard | The hosted Postgres |
+| `TRUSTED_PROXY_HOPS` | `1` | Render's proxy adds the caller's address to `X-Forwarded-For`; rate limits use it so callers are counted separately |
+| `DB_POOL_MAX` | `5` | Free databases allow few connections |
+| `PORT` | set by Render | The port the service listens on |
+
+Known limits of the free setup: the first request after a sleep is slow; rate
+limits are kept in memory, so they reset on restart; Supabase pauses a free
+project after about a week of low activity.
 
 ## Commerce rules
 
