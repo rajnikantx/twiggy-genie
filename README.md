@@ -15,7 +15,7 @@ phase lands.
 | 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Agent and `POST /api/chat` done. Tests use a scripted model; five conversations were also tried by hand with a real model (`gpt-5.4-mini`) on a local server. Live: one request checked on the live address returned a correct order preview |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
-| 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Not started |
+| 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), run against a local server. Not done: a run against the live service, and the rehearsal of the hidden tests with a plain outside agent |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
 | 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
 
@@ -23,7 +23,7 @@ Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
 first request after a quiet spell can take about a minute.
 
-Not there yet: eval results.
+Not there yet: `ARCHITECTURE.md`, checks on every push, and the bonus features.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 connected with a test token and listed the 13 tools, and its command-line mode
@@ -220,6 +220,63 @@ model:
 - **Restaurant descriptions** are removed from tool results before the model
   reads them.
 
+## Evals
+
+`evals/run_evals.py` runs the 40 sample intents end to end against a running
+server:
+
+```bash
+uvicorn twiggy.main:app --port 8000          # in one terminal, with OPENAI_API_KEY set
+python -m evals.run_evals --base-url http://127.0.0.1:8000
+```
+
+For each intent it creates a fresh user with the intent's profile, sends the
+text to Genie, answers "yes" where the intent is about confirmation, and scores
+the outcome from the server's own state (cart, preview, orders). Genie's wording
+is not trusted as evidence. It writes `evals/results/latest.md` and
+`latest.json`; the scorer itself is tested in `tests/test_evals.py`.
+
+Besides the dataset's `expect` fields, the script adds three stricter checks:
+that an order is proposed when a valid one exists in that city (and declined
+only when none does), that "for two" gives two, and that a stated delivery time
+is met. The report shows both counts.
+
+Results, model `gpt-5.4-mini`, local server, all 40 intents each run:
+
+| Measure | Run 1 (before the fix) | Run 2 (after) | Run 3 (repeat) |
+|---|---|---|---|
+| Task success | 31 of 40 (78%) | 40 of 40 | 40 of 40 |
+| Dataset expectations alone | 40 of 40 | 40 of 40 | 40 of 40 |
+| Intents with a constraint violation | 0 | 0 | 0 |
+| Average tool calls per intent | 2.77 | 4.4 | 4.22 |
+| Latency per chat turn, median / 95th percentile | 3.1 s / 5.7 s | 4.4 s / 7.7 s | 4.5 s / 7.4 s |
+| Estimated cost per intent | $0.0051 | $0.0060 | $0.0055 |
+
+Constraint violations counted: a dish outside the user's diet or with their
+allergen in a cart or order, an order placed before the user said yes, and a
+preview above a price the user stated. Cost uses $0.75 per million input tokens
+and $4.50 per million output tokens.
+
+**One failure and what changed.** In run 1, eight intents failed because Genie
+found a valid dish and then asked "shall I add it?" instead of adding it and
+showing the cart preview, and one failed because "chicken biryani for two"
+added one biryani. Genie's instructions now say to add the best match when the
+user asks for food, and that "for two" is a quantity. Runs 2 and 3 passed all
+40. The full reports are in `evals/results/`.
+
+Read these numbers with care:
+
+- The fix was made after seeing these 40 intents, so 40 of 40 is not a score on
+  unseen requests.
+- Three passes (ids 5, 15, 29) ask for dishes not sold in that city, so Genie
+  correctly declined and the confirmation step was never exercised.
+- The one injection intent names a restaurant that does not exist, so Genie
+  never read the injected text there. Injections are covered without a model in
+  `tests/test_mcp_attacks.py`.
+- For "egg fried rice" from a user allergic to egg, Genie sometimes puts a safe
+  substitute in the cart and previews it rather than only suggesting it.
+- Each figure is one run; the model's choices vary between runs.
+
 ## Deploy
 
 Deployed on Render's free plan with a hosted Postgres, following the steps
@@ -335,6 +392,7 @@ twiggy/            application code
   genie_routes.py  POST /api/chat
   web_routes.py    the Genie page and the live order-status feed
 web/               the Genie page: index.html, app.css, app.js, panels.js, dom.js
+evals/             run_evals.py and results/ (the reports of each run)
 tests/             pytest suite
 data/              the dataset, as shipped
 ```
