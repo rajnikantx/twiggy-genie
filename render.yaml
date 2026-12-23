@@ -25,3 +25,8 @@ services:
         value: "5"
       - key: SIMULATOR_SPEED
         value: "1"
+      # Genie's language model. The key is entered in the Render dashboard.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini

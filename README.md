@@ -13,7 +13,7 @@ phase lands.
 | 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
 | 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; MCP Inspector lists the tools on the live address. Not yet tried in Claude Desktop or Cursor |
 | 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
-| 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
+| 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Agent and `POST /api/chat` done. Tests use a scripted model; five conversations were also tried by hand with a real model (`gpt-5.4-mini`) on a local server. Not on the live service yet (it needs an OpenAI key there) |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Not started |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
@@ -23,7 +23,7 @@ Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
 first request after a quiet spell can take about a minute.
 
-Not there yet: the Genie chat and eval results.
+Not there yet: the Genie web page and eval results.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 connected with a test token and listed the 13 tools, and its command-line mode
@@ -176,8 +176,43 @@ Each tool call is recorded (user, tool, outcome, error code, time taken) in the
 What the server cannot do: it cannot tell whether a human actually said yes
 before an outside agent calls `place_order`. It guarantees that a preview
 happened for the exact cart and that big orders carry an explicit
-acknowledgement; waiting for the user is up to the agent. Genie (phase 5)
-enforces that wait in its own code.
+acknowledgement; waiting for the user is up to the agent. Genie enforces that
+wait in its own code (next section).
+
+## Genie
+
+`POST /api/chat` runs one chat turn. Body: `{"message": "...",
+"conversation_id": "..."}`; leave `conversation_id` out to start a new
+conversation. With `"stream": true` the reply is a stream of events
+(`tool_call`, `tool_result`, then `message` and `done`). The reply carries the
+text, its `kind`, the tool trace, the cart preview or order, and token usage.
+`GET /api/chat/{conversation_id}` returns a conversation's messages.
+
+Genie needs `OPENAI_API_KEY` and `OPENAI_MODEL`. Without them the rules below
+still run, but any turn that needs the model answers that it cannot reach it.
+
+Genie reaches the tools through `/mcp` with the caller's own token, exactly as
+an outside agent would, so every server-side rule applies to it too. The model
+searches and edits the cart. These decisions are made in code, not by the
+model:
+
+- **Ordering.** The model is never given `place_order` or `preview_order`. Code
+  places an order only when a preview is waiting and the user's whole message
+  is a yes ("yes", "ok", "haan", "go ahead"). "Yes but make it two" is an edit:
+  the cart changes and a new preview is shown.
+- **A pending preview is voided** by any message that is not a yes or a no.
+- **Big orders.** Above Rs 2,000 or above the user's budget, Genie asks a
+  second time before placing.
+- **Ask or act.** Genie asks one question, and never two in a row, in two
+  cases: the message says nothing about food ("order something nice"), or it
+  refers to something that is not there ("make it two" with an empty cart and
+  no past order). Otherwise it acts, because the preview is the safety net.
+- **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts") are
+  remembered for the conversation and can only get tighter. A cart that breaks
+  one is sent back to the model to fix and is not previewed until it fits.
+- **The preview text** is built from the cart data, not written by the model.
+- **Restaurant descriptions** are removed from tool results before the model
+  reads them.
 
 ## Deploy
 
@@ -288,6 +323,10 @@ twiggy/            application code
   commerce_routes.py  HTTP routes: search, menu, cart, orders
   mcp_server.py    the MCP endpoint and its tools
   mcp_schemas.py   typed results of the MCP tools
+  genie_rules.py   Genie's code-side decisions: yes/no, ask or act, limits said in chat
+  genie.py         one chat turn: the model works the tools, code holds the gates
+  genie_llm.py     the language model behind one small interface
+  genie_routes.py  POST /api/chat
 tests/             pytest suite
 data/              the dataset, as shipped
 ```

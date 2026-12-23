@@ -82,6 +82,12 @@ def _read_token(request: Request) -> tuple[str, bool]:
     raise _unauthorized()
 
 
+def request_token(request: Request) -> str:
+    """The caller's own token (header or session cookie), so Genie can act for
+    them through the MCP tools with exactly their permissions."""
+    return _read_token(request)[0]
+
+
 def _check_same_site(request: Request, settings: Settings) -> None:
     """Cookie sign-ins only: refuse a change that another website triggered.
 

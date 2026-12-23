@@ -168,6 +168,15 @@ def normalize_allergens(value: Any) -> list[str]:
 
 
 
+def known_allergens(phrase: str) -> tuple[str, ...]:
+    """Dataset allergen labels named in a short phrase ("peanuts", "tree nuts").
+
+    Returns () when the phrase names none, so free text such as "no rush" never
+    becomes an allergen.
+    """
+    return tuple(dict.fromkeys(_match_allergen(_key(phrase))))
+
+
 def normalize_city(value: Any) -> str | None:
     if value is None:
         return None
