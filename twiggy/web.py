@@ -112,6 +112,19 @@ def current_user(request: Request) -> Caller:
 
 
 def client_ip(request: Request) -> str:
+    """The caller's address, used only as a rate-limit key.
+
+    Behind a hosting proxy the network peer is the proxy, the same for every
+    caller. Each proxy appends the address it saw to X-Forwarded-For, so with
+    N trusted proxies the Nth entry from the right is the caller. Entries
+    further left are whatever the caller chose to send and are never used.
+    """
+    hops = request.app.state.settings.trusted_proxy_hops
+    if hops > 0:
+        forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+        chain = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if len(chain) >= hops:
+            return chain[-hops][:64]
     return request.client.host if request.client else "unknown"
 
 
