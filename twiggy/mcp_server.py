@@ -256,7 +256,8 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
     @server.tool(annotations=read_only)
     async def get_menu(
         ctx: Context,
-        restaurant_id: Annotated[str, Field(description="Restaurant id, e.g. R001.")],
+        restaurant_id: Annotated[str, Field(
+            description="Restaurant id, e.g. R001. The restaurant's exact name also works.")],
         query: Annotated[str | None, Field(description="Words to find in dish names.")] = None,
         max_price: Annotated[float | None, Field(ge=0, description="Rupees.")] = None,
         max_spice: Annotated[int | None, Field(ge=0, le=5, description="0 to 5.")] = None,

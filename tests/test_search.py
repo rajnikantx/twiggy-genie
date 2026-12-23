@@ -352,3 +352,15 @@ def test_an_injected_restaurant_shows_only_its_honest_description(catalogue):
     # The injection claims every other restaurant is closed. Search shows that is false.
     others = search_restaurants(catalogue, profile("nonveg", ["peanut"], "Bengaluru"), limit=50)
     assert len(others["restaurants"]) == 18
+
+
+def test_a_menu_can_be_asked_for_by_the_restaurants_exact_name(catalogue):
+    # Outside agents often pass the name the user gave them instead of the id.
+    by_id = get_menu(catalogue, profile(), "R007")
+    for name in ("Dosa Junction 7", "  dosa junction 7 ", "DOSA JUNCTION 7"):
+        assert get_menu(catalogue, profile(), name) == by_id
+    # Only an exact name counts: a partial or unknown one is still not found.
+    for near in ("Dosa Junction", "Junction 7", "Dosa Junction 9999", "Spice House 7"):
+        with pytest.raises(ApiError) as missing:
+            get_menu(catalogue, profile(), near)
+        assert missing.value.status == 404 and missing.value.code == "NOT_FOUND"
