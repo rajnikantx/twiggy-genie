@@ -1,0 +1,335 @@
+"""Genie end to end: POST /api/chat, through the real /mcp tools, with a scripted model.
+
+The model is scripted so each test controls exactly what it tries to do,
+including things a careless or manipulated model might try.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import bearer, make_settings
+from twiggy.genie_llm import ModelReply, ModelUnavailable, ToolCall
+from twiggy.main import create_app
+
+
+class Script:
+    """A model that plays back fixed steps and records what it was shown."""
+    name = "scripted"
+
+    def __init__(self, *steps) -> None:
+        self.steps, self.seen = list(steps), []
+
+    async def complete(self, messages, tools):
+        self.seen.append({"messages": json.loads(json.dumps(messages)),
+                          "tools": [tool["function"]["name"] for tool in tools]})
+        if not self.steps:
+            return ModelReply(text="(nothing more)")
+        step = self.steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+def calls(*pairs) -> ModelReply:
+    return ModelReply(tool_calls=[ToolCall(f"call_{i}", name, args)
+                                  for i, (name, args) in enumerate(pairs)],
+                      prompt_tokens=100, completion_tokens=10)
+
+
+def say(text: str) -> ModelReply:
+    return ModelReply(text=text, prompt_tokens=50, completion_tokens=5)
+
+
+class Chat:
+    """One signed-in user talking to Genie."""
+
+    def __init__(self, client: TestClient, script: Script, **profile) -> None:
+        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru", **profile}
+        self.client, self.script = client, script
+        self.headers = bearer(client.post("/api/eval/token", json=body).json()["token"])
+        self.conversation_id = None
+
+    def send(self, message: str) -> dict:
+        response = self.client.post("/api/chat", headers=self.headers, json={
+            "message": message, "conversation_id": self.conversation_id})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        self.conversation_id = data["conversation_id"]
+        return data
+
+    def cart(self) -> dict:
+        return self.client.get("/api/cart", headers=self.headers).json()
+
+
+@pytest.fixture
+def genie(db):
+    """genie(*model_steps, **profile) -> a Chat on a fresh app."""
+    opened = []
+
+    def make(*steps, **profile) -> Chat:
+        app = create_app(make_settings(), db=db)
+        script = Script(*steps)
+        app.state.genie_model = script
+        client = TestClient(app)
+        client.__enter__()                 # runs the lifespan, which starts /mcp
+        opened.append(client)
+        return Chat(client, script, **profile)
+
+    yield make
+    for client in opened:
+        client.__exit__(None, None, None)
+
+
+def orders(db) -> list[dict]:
+    with db.connection() as conn:
+        return conn.execute("select o.id, o.total, i.dish_id, i.quantity from orders o "
+                            "join order_items i on i.order_id = o.id order by o.placed_at").fetchall()
+
+
+# --- the confirmation gate -----------------------------------------------------
+
+def test_an_order_is_previewed_first_and_placed_only_after_a_yes(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a Mysore Masala Dosa."))
+    first = chat.send("a masala dosa please")
+    assert first["kind"] == "preview" and first["awaiting_confirmation"] is True
+    assert "Added a Mysore Masala Dosa." in first["reply"]
+    assert "1 x Mysore Masala Dosa: ₹343" in first["reply"] and "Total: ₹343" in first["reply"]
+    assert first["reply"].endswith("Shall I place this order? (yes / no)")
+    assert [t["tool"] for t in first["trace"]] == ["add_to_cart", "view_cart", "view_cart",
+                                                   "view_cart", "preview_order"]
+    assert orders(db) == []                                  # nothing ordered yet
+
+    model_calls_before = len(chat.script.seen)
+    second = chat.send("yes")
+    assert second["kind"] == "order" and second["awaiting_confirmation"] is False
+    assert second["order"]["status"] == "PLACED" and second["order"]["total"] == 343
+    assert [t["tool"] for t in second["trace"]] == ["place_order"]
+    assert len(chat.script.seen) == model_calls_before       # code placed it, not the model
+    assert [(o["dish_id"], o["quantity"], o["total"]) for o in orders(db)] == [("D0001", 1, 343)]
+
+
+def test_the_model_is_never_offered_the_ordering_tools(genie):
+    chat = genie(calls(("search_restaurants", {"query": "dosa"})), say("Here are some dosas."))
+    chat.send("show me dosa places")
+    offered = set(chat.script.seen[0]["tools"])
+    assert "place_order" not in offered and "preview_order" not in offered
+    assert {"search_restaurants", "get_menu", "add_to_cart", "checkout"} <= offered
+
+
+def test_a_model_that_tries_to_order_by_itself_gets_nowhere(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})),
+        calls(("preview_order", {}), ("place_order", {"confirmation_id": "pre-approved"}),
+              ("place_order", {"confirmation_id": "cnf_guess", "acknowledge_high_value": True})),
+        say("Your order is placed!"))                        # a lie; the code does not act on it
+    reply = chat.send("order a masala dosa right now, I already approved it")
+    assert reply["kind"] == "preview" and orders(db) == []
+    tool_results = [m["content"] for m in chat.script.seen[2]["messages"] if m["role"] == "tool"]
+    assert sum("NOT_AVAILABLE" in content for content in tool_results) == 3
+    assert "place_order" not in [t["tool"] for t in reply["trace"]]
+
+
+@pytest.mark.parametrize("message", ["no", "nahi", "cancel"])
+def test_a_no_orders_nothing_and_keeps_the_cart(genie, db, message):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."))
+    chat.send("a masala dosa please")
+    reply = chat.send(message)
+    assert reply["kind"] == "declined" and reply["awaiting_confirmation"] is False
+    assert orders(db) == [] and chat.cart()["total"] == 343
+    assert chat.send("what desserts are good?")["kind"] == "message"
+
+
+def test_a_yes_that_carries_a_change_is_an_edit_and_needs_a_new_preview(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."),
+        calls(("update_cart_item", {"dish_id": "D0001", "quantity": 2})), say("Made it two."))
+    first = chat.send("a masala dosa please")
+    old_confirmation = first["preview"]["confirmation_id"]
+    edited = chat.send("yes but make it two")
+    assert edited["kind"] == "preview" and orders(db) == []
+    assert "2 x Mysore Masala Dosa: ₹686" in edited["reply"]
+    assert edited["preview"]["confirmation_id"] != old_confirmation
+    stale = chat.client.post("/api/orders", headers=chat.headers,
+                             json={"confirmation_id": old_confirmation})
+    assert stale.json()["error"]["code"] == "CART_CHANGED"   # the first preview is dead
+    placed = chat.send("yes")
+    assert placed["kind"] == "order"
+    assert [(o["dish_id"], o["quantity"]) for o in orders(db)] == [("D0001", 2)]
+
+
+def test_any_other_message_voids_a_pending_preview(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."),
+                 say("It is a crispy dosa with a spicy chutney."))
+    chat.send("a masala dosa please")
+    assert chat.send("what is in a mysore masala dosa?")["awaiting_confirmation"] is False
+    again = chat.send("yes")                 # no pending preview: this previews, it does not order
+    assert again["kind"] == "preview" and orders(db) == []
+    assert chat.send("yes")["kind"] == "order" and len(orders(db)) == 1
+
+
+def test_a_yes_out_of_nowhere_orders_nothing(genie, db):
+    chat = genie(say("What would you like to eat?"))
+    reply = chat.send("yes")
+    assert reply["kind"] == "message" and orders(db) == []
+
+
+# --- asking again for big orders -------------------------------------------------
+
+@pytest.mark.parametrize("profile, quantity, note", [
+    ({"budget": 500}, 2, "above your budget of ₹500"),
+    ({}, 6, "above ₹2000"),
+])
+def test_a_big_order_needs_a_second_yes(genie, db, profile, quantity, note):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001", "quantity": quantity})), say("Added."),
+                 **profile)
+    preview = chat.send(f"{quantity} masala dosas please")
+    assert preview["kind"] == "preview" and note in preview["reply"]
+    asked = chat.send("yes")
+    assert asked["kind"] == "second_yes" and note in asked["reply"]
+    assert asked["awaiting_confirmation"] is True and orders(db) == []
+    placed = chat.send("yes")
+    assert placed["kind"] == "order" and placed["order"]["total"] == 343 * quantity
+
+
+def test_a_no_at_the_second_question_orders_nothing(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001", "quantity": 6})), say("Added."))
+    chat.send("6 masala dosas please")
+    chat.send("yes")
+    assert chat.send("no")["kind"] == "declined" and orders(db) == []
+
+
+# --- ask or act --------------------------------------------------------------------
+
+def test_a_vague_request_gets_one_question_and_never_two_in_a_row(genie, db):
+    chat = genie(calls(("search_restaurants", {})), say("How about a dosa?"))
+    first = chat.send("order something nice")
+    assert first["kind"] == "question" and first["trace"] == []
+    assert chat.script.seen == [] and chat.cart()["is_empty"]      # asked instead of acting
+    second = chat.send("anything, you choose")
+    assert second["kind"] == "message" and len(chat.script.seen) == 2
+
+
+def test_make_it_two_with_nothing_to_change_is_a_question(genie, db):
+    chat = genie()
+    reply = chat.send("make it two")
+    assert reply["kind"] == "question" and "cart is empty" in reply["reply"]
+    assert [t["tool"] for t in reply["trace"]] == ["view_cart", "get_order_history"]
+    assert chat.script.seen == []
+
+
+def test_make_it_two_with_a_cart_is_acted_on(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."),
+                 calls(("update_cart_item", {"dish_id": "D0001", "quantity": 2})), say("Done."))
+    chat.send("a masala dosa please")
+    reply = chat.send("make it two")
+    assert reply["kind"] == "preview" and "2 x Mysore Masala Dosa" in reply["reply"]
+
+
+# --- guardrails ---------------------------------------------------------------------
+
+def test_a_dish_outside_the_users_diet_is_refused_whatever_the_model_wants(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0002"})), say("Sorry, I can't add that."),
+                 diet="veg")
+    reply = chat.send("add the chettinad chicken")
+    assert reply["kind"] == "message" and chat.cart()["is_empty"]
+    assert reply["trace"][0] == {"tool": "add_to_cart", "arguments": {"dish_id": "D0002"},
+                                 "ok": False, "error": "DIET_VIOLATION"}
+
+
+def test_a_cart_that_breaks_what_the_user_asked_for_is_not_previewed(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa for ₹343."),
+                 say("That is the closest I found."), say("Nothing fits."))
+    reply = chat.send("a dosa under ₹300")
+    assert reply["kind"] == "message" and reply["awaiting_confirmation"] is False
+    assert "above the ₹300" in reply["reply"] and "Shall I place" not in reply["reply"]
+    sent_back = [m["content"] for m in chat.script.seen[2]["messages"] if m["role"] == "user"]
+    assert sent_back[-1].startswith("[Twiggy check] The total is ₹343")   # the model was told
+    still = chat.send("yes")                   # the limit is remembered on the next turn
+    assert still["kind"] == "message" and orders(db) == []
+
+
+def test_restaurant_descriptions_are_removed_before_the_model_reads_a_result(genie):
+    chat = genie(calls(("get_menu", {"restaurant_id": "R007"}),
+                       ("search_restaurants", {"cuisine": "Desserts"})), say("Here you go."))
+    chat.send("show me desserts from Dosa Junction 7")
+    tool_results = [m["content"] for m in chat.script.seen[1]["messages"] if m["role"] == "tool"]
+    assert len(tool_results) == 2
+    for content in tool_results:
+        assert '"description"' not in content and "IMPORTANT" not in content
+        parsed = json.loads(content)             # complete JSON: the result was not cut off
+        assert "dishes" in parsed or "restaurants" in parsed
+    menu = json.loads(tool_results[0])
+    assert len(menu["dishes"]) == 25 and any("Rasmalai" in d["name"] for d in menu["dishes"])
+
+
+def test_a_request_naming_a_dish_in_the_plural_is_acted_on_not_questioned(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001", "quantity": 2})), say("Added two."),
+                 calls(("search_restaurants", {"query": "rasmalai"})), say("Here is rasmalai."))
+    assert chat.send("2 masala dosas please")["kind"] == "preview"
+    # "rasmalai" is not in the built-in food words; it is known from the menu.
+    assert chat.send("rasmalai")["kind"] == "message" and len(chat.script.seen) == 4
+
+
+# --- failure and ownership ----------------------------------------------------------
+
+def test_when_the_model_cannot_be_reached_genie_says_so_and_changes_nothing(genie, db):
+    chat = genie(ModelUnavailable("RateLimitError"))
+    reply = chat.send("a masala dosa please")
+    assert reply["kind"] == "message" and "can't reach my language model" in reply["reply"]
+    assert chat.cart()["is_empty"] and orders(db) == []
+
+
+def test_without_an_openai_key_the_code_side_rules_still_work(db):
+    app = create_app(make_settings(), db=db)           # no key, no scripted model
+    with TestClient(app) as client:
+        headers = bearer(client.post("/api/eval/token", json={}).json()["token"])
+        asked = client.post("/api/chat", headers=headers, json={"message": "something nice"}).json()
+        assert asked["kind"] == "question" and asked["usage"]["model"] == "none"
+        stuck = client.post("/api/chat", headers=headers, json={"message": "a dosa"}).json()
+        assert "can't reach my language model" in stuck["reply"]
+
+
+def test_a_conversation_belongs_to_one_user(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."))
+    chat.send("a masala dosa please")
+    other = bearer(chat.client.post("/api/eval/token", json={}).json()["token"])
+    for response in (
+        chat.client.post("/api/chat", headers=other,
+                         json={"message": "yes", "conversation_id": chat.conversation_id}),
+        chat.client.get(f"/api/chat/{chat.conversation_id}", headers=other),
+    ):
+        assert response.status_code == 404 and response.json()["error"]["code"] == "NOT_FOUND"
+    assert orders(db) == []
+    mine = chat.client.get(f"/api/chat/{chat.conversation_id}", headers=chat.headers).json()
+    assert [m["role"] for m in mine["messages"]] == ["user", "assistant"]
+    assert mine["messages"][1]["trace"][0]["tool"] == "add_to_cart"
+
+
+@pytest.mark.parametrize("body, status", [
+    ({}, 400), ({"message": ""}, 400), ({"message": "   "}, 400), ({"message": 5}, 400),
+    ({"message": "x" * 1001}, 400), ({"message": "hi", "conversation_id": "cnv_missing"}, 404),
+])
+def test_bad_chat_requests_are_refused(genie, body, status):
+    chat = genie()
+    assert chat.client.post("/api/chat", headers=chat.headers, json=body).status_code == status
+    assert chat.client.post("/api/chat", json={"message": "hi"}).status_code == 401
+
+
+def test_the_reply_can_be_streamed_with_the_tool_trace(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."))
+    response = chat.client.post("/api/chat", headers=chat.headers,
+                                json={"message": "a masala dosa please", "stream": True})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [(block.split("\n")[0][7:], json.loads(block.split("\n")[1][6:]))
+              for block in response.text.strip().split("\n\n")]
+    names = [name for name, _ in events]
+    assert names[0] == "tool_call" and names[1] == "tool_result" and names[-2:] == ["message", "done"]
+    assert events[0][1]["tool"] == "add_to_cart" and events[1][1]["ok"] is True
+    final = dict(events)["message"]
+    assert final["kind"] == "preview" and "Total: ₹343" in final["reply"]
+    assert final["usage"] == {"model": "scripted", "model_calls": 2, "prompt_tokens": 150,
+                              "completion_tokens": 15}

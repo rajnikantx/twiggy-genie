@@ -1,0 +1,220 @@
+"""Genie's decisions that must not depend on the model.
+
+Whether the user said yes, whether to ask before acting, what limits the user
+stated in chat, and whether a cart respects them are all decided here, in plain
+code. The model words the replies and picks dishes; it does not get a vote on
+these.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from .profile_rules import known_allergens
+
+# --- yes / no ----------------------------------------------------------------
+
+_YES = {"yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure", "confirm", "confirmed",
+        "haan", "han", "haanji", "ha", "ji", "theek", "thik", "theek hai", "thik hai",
+        "kar do", "kardo", "order kar do", "go ahead", "do it", "place it", "place order",
+        "place the order", "order it", "sounds good", "looks good", "perfect", "done"}
+_NO = {"no", "n", "nope", "nah", "cancel", "stop", "nahi", "nahin", "mat karo", "rehne do",
+       "dont", "do not", "not now", "never mind", "nevermind", "leave it"}
+_FILLER = {"please", "pls", "thanks", "thank", "you", "genie", "bhai", "yaar", "it", "that",
+           "is", "fine", "great", "then", "now", "and", "the", "order", "go", "ahead"}
+
+
+def _words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9₹ ]+", " ", text.lower().replace("'", "")).split()
+
+
+def _only(text: str, phrases: set[str]) -> bool:
+    """True when the whole message is one of `phrases`, plus filler words only.
+
+    "yes please" is a yes. "yes but make it two" is not: it carries a change,
+    so the cart has to be previewed again before anything is ordered.
+    """
+    words = _words(text)
+    if not words or len(words) > 6:
+        return False
+    joined = " ".join(words) + " "
+    if not any(joined.startswith(phrase + " ") for phrase in phrases):
+        return False
+    allowed = _FILLER | {word for phrase in phrases for word in phrase.split()}
+    return all(word in allowed for word in words)
+
+
+def is_yes(text: str) -> bool:
+    return _only(text, _YES) and not _only(text, _NO)
+
+
+def is_no(text: str) -> bool:
+    return _only(text, _NO)
+
+
+# --- limits the user states in chat ------------------------------------------
+
+@dataclass
+class Constraints:
+    """Limits said in the conversation. They can only ever get tighter."""
+    max_total: int | None = None
+    max_eta_minutes: int | None = None
+    avoid_allergens: list[str] = field(default_factory=list)
+
+    def tighten(self, other: "Constraints") -> None:
+        for name in ("max_total", "max_eta_minutes"):
+            new, old = getattr(other, name), getattr(self, name)
+            if new is not None and (old is None or new < old):
+                setattr(self, name, new)
+        for allergen in other.avoid_allergens:
+            if allergen not in self.avoid_allergens:
+                self.avoid_allergens.append(allergen)
+
+    def to_dict(self) -> dict:
+        return {"max_total": self.max_total, "max_eta_minutes": self.max_eta_minutes,
+                "avoid_allergens": list(self.avoid_allergens)}
+
+    @classmethod
+    def from_dict(cls, raw: dict | None) -> "Constraints":
+        raw = raw or {}
+        return cls(raw.get("max_total"), raw.get("max_eta_minutes"),
+                   list(raw.get("avoid_allergens") or []))
+
+
+_PRICE = re.compile(r"\b(?:under|below|within|less than|max(?:imum)?|upto|up to|budget(?: of)?)"
+                    r"\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b(?!\s*(?:min|minute))")
+_TIME = re.compile(r"\b(?:in|within|under)\s*(\d{1,3})\s*(?:min|minute)")
+_AVOID = re.compile(r"\b(?:no|without|allergic to|allergy to|avoid|free of)\s+([a-z ]{3,30})"
+                    r"|\b([a-z]+)[ -]free\b")
+
+
+def extract_constraints(text: str) -> Constraints:
+    lowered = text.lower()
+    found = Constraints()
+    price = _PRICE.search(lowered)
+    if price:
+        found.max_total = int(price.group(1))
+    time = _TIME.search(lowered)
+    if time:
+        found.max_eta_minutes = int(time.group(1))
+    for match in _AVOID.finditer(lowered):
+        phrase = (match.group(1) or match.group(2) or "").strip()
+        # Only the first two words name the allergen: "no peanuts i am vegetarian".
+        for size in (2, 1):
+            labels = known_allergens(" ".join(phrase.split()[:size]))
+            if labels:
+                for label in labels:
+                    if label not in found.avoid_allergens:
+                        found.avoid_allergens.append(label)
+                break
+    return found
+
+
+def cart_violations(cart: dict, limits: Constraints) -> list[str]:
+    """Why this cart breaks what the user asked for in chat. Empty means it is fine."""
+    problems: list[str] = []
+    if limits.max_total is not None and cart["total"] > limits.max_total:
+        problems.append(f"The total is ₹{cart['total']}, above the ₹{limits.max_total} "
+                        "the user asked for.")
+    eta = cart.get("eta_minutes")
+    if limits.max_eta_minutes is not None and eta is not None and eta > limits.max_eta_minutes:
+        problems.append(f"Delivery takes {eta} minutes, longer than the "
+                        f"{limits.max_eta_minutes} minutes the user asked for.")
+    for item in cart["items"]:
+        hits = [a for a in limits.avoid_allergens if a in item["allergens"]]
+        if hits:
+            problems.append(f"{item['name']} contains {', '.join(hits).replace('_', ' ')}, "
+                            "which the user asked to avoid.")
+    return problems
+
+
+# --- ask before acting -------------------------------------------------------
+
+_FOOD_WORDS = {
+    "biryani", "dosa", "idli", "paneer", "chicken", "mutton", "fish", "prawn", "egg", "rice",
+    "noodles", "pizza", "burger", "roll", "thali", "curry", "dal", "naan", "roti", "paratha",
+    "samosa", "chaat", "momos", "soup", "salad", "sandwich", "pasta", "kebab", "tikka",
+    "breakfast", "lunch", "dinner", "snack", "snacks", "dessert", "desserts", "sweet", "sweets",
+    "meal", "food", "khana", "spicy", "mild", "light", "healthy", "veg", "vegetarian", "jain",
+    "nonveg", "chinese", "indian", "seafood", "continental", "street", "usual",
+}
+_REFERENCE = re.compile(
+    r"\b(make it|make that|another|one more|same again|again|instead|swap|replace|remove|"
+    r"change it|less spicy|more spicy|that one|this one|the usual|my usual|usual)\b")
+_NUMBER_WORDS = r"(?:\d+|one|two|three|four|five|six|ek|do|teen)"
+_MANAGE_WORDS = {"track", "tracking", "status", "where", "cancel", "cart", "delivered",
+                 "history", "profile", "address", "budget", "allergy", "allergies"}
+
+
+def refers_to_earlier(text: str) -> bool:
+    """"make it two", "swap the paneer", "the usual": needs something to refer to."""
+    lowered = text.lower()
+    return bool(_REFERENCE.search(lowered)
+                or re.fullmatch(rf"\s*{_NUMBER_WORDS}\s*(?:more|please)?\s*", lowered))
+
+
+def has_food_signal(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
+    """Does the message say anything about WHAT to eat or where from?"""
+    words = set(_words(text))
+    words |= {word[:-1] for word in words if len(word) > 3 and word.endswith("s")}  # "dosas"
+    if words & _FOOD_WORDS or words & dish_words:
+        return True
+    limits = extract_constraints(text)
+    if limits.max_total or limits.max_eta_minutes or limits.avoid_allergens:
+        return True
+    return bool(re.search(r"\bfrom\s+[a-z]", text.lower()))
+
+
+def clarifying_question(text: str, *, cart_is_empty: bool, has_past_orders: bool,
+                        dish_words: frozenset[str] = frozenset()) -> str | None:
+    """The one question to ask instead of acting, or None to go ahead.
+
+    Two cases only, both where any action would be a guess:
+    a reference with nothing to refer to, and a request with no food in it.
+    """
+    if set(_words(text)) & _MANAGE_WORDS:   # tracking, cancelling, the cart: nothing to guess
+        return None
+    if refers_to_earlier(text):
+        if cart_is_empty and not has_past_orders:
+            return ("Your cart is empty and I don't see an earlier order, so I'm not sure "
+                    "what to change. What would you like to order?")
+        return None
+    if not has_food_signal(text, dish_words):
+        return ("Happy to help. What are you in the mood for: a cuisine, a dish, or "
+                "something like spicy, light or a dessert?")
+    return None
+
+
+# --- what the model reads, what the user reads -------------------------------
+
+#: Fields removed from a tool result before the model reads it.
+_NOT_FOR_MODEL = {"description", "open_hours", "price_band", "distance_km", "travel_minutes",
+                  "prep_minutes"}
+
+
+def strip_descriptions(value: Any) -> Any:
+    """Restaurant descriptions never reach the model: it has no use for them,
+    and that is where prompt injections live. A few fields it does not need
+    are dropped too, to keep results short."""
+    if isinstance(value, dict):
+        return {key: strip_descriptions(item) for key, item in value.items()
+                if key not in _NOT_FOR_MODEL}
+    if isinstance(value, list):
+        return [strip_descriptions(item) for item in value]
+    return value
+
+
+def render_preview(preview: dict) -> str:
+    """The cart preview shown to the user, built from data, not written by the model."""
+    lines = [f"Here is your order from {preview['restaurant']['name']}:"]
+    for item in preview["items"]:
+        lines.append(f"- {item['quantity']} x {item['name']}: ₹{item['line_total']}")
+    lines.append(f"Total: ₹{preview['total']}")
+    lines.append(f"Arrives in about {preview['eta_minutes']} minutes")
+    where = preview["deliver_to"]
+    lines.append("Deliver to: " + ", ".join(p for p in (where.get("address"), where.get("city")) if p))
+    for reason in preview.get("acknowledgement_reasons", []):
+        lines.append("Note: " + reason["message"])
+    lines.append("Shall I place this order? (yes / no)")
+    return "\n".join(lines)

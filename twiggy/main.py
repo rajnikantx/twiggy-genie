@@ -17,6 +17,7 @@ from .commerce_routes import router as commerce_router
 from .config import Settings, load_settings
 from .db import Database, migrate, open_database
 from .errors import ApiError
+from .genie_routes import router as genie_router
 from .mcp_server import MCP_PATH, build_mcp
 from .ratelimit import RateLimiter
 from .routes import router
@@ -88,6 +89,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.add_middleware(SecurityHeaders)
     app.include_router(router)
     app.include_router(commerce_router)
+    app.include_router(genie_router)
+    app.state.genie_model = None   # built from the settings on first use; tests set their own
     # The MCP server reads db, catalogue and settings from app.state on each call.
     # Registered as plain routes (not a mount) so "/mcp" is served without a redirect.
     mcp_server, mcp_endpoint = build_mcp(app.state)
