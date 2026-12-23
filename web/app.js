@@ -1,0 +1,273 @@
+// Twiggy Genie: sign-in, the chat with its tool trace, and the glue to the panels.
+import { $, el, api, streamChat, rupees } from "./dom.js";
+import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm } from "./panels.js";
+
+const TOOL_LABELS = {
+  search_restaurants: "Searching restaurants", get_menu: "Reading a menu",
+  add_to_cart: "Adding to cart", update_cart_item: "Changing a quantity",
+  remove_from_cart: "Removing from cart", clear_cart: "Emptying the cart",
+  view_cart: "Checking the cart", preview_order: "Preparing the order preview",
+  place_order: "Placing the order", track_order: "Tracking the order",
+  cancel_order: "Cancelling the order", get_order_history: "Looking at past orders",
+  get_profile: "Reading your profile",
+};
+const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
+const CONVERSATION_KEY = "twiggy.conversation";
+
+let conversationId = sessionStorage.getItem(CONVERSATION_KEY);
+let busy = false;
+
+// --- theme ----------------------------------------------------------------------
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("#theme").textContent = theme === "dark" ? "Light" : "Dark";
+}
+applyTheme(localStorage.getItem("twiggy.theme")
+  || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("#theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("twiggy.theme", next);
+  applyTheme(next);
+});
+
+// --- chat -----------------------------------------------------------------------
+
+const messages = $("#messages");
+const toBottom = () => { messages.scrollTop = messages.scrollHeight; };
+
+function addMessage(role, text) {
+  const body = el("p", { class: "text", text });
+  const bubble = el("div", { class: `msg ${role}` }, body);
+  messages.append(bubble);
+  toBottom();
+  return { bubble, body };
+}
+
+function note(text) {
+  messages.append(el("div", { class: "msg note", text }));
+  toBottom();
+}
+
+function traceList(bubble) {
+  let box = $(".trace", bubble);
+  if (!box) {
+    box = el("details", { class: "trace" }, el("summary", { text: "Steps" }), el("ol"));
+    bubble.prepend(box);
+  }
+  return box;
+}
+
+function addStep(bubble, call, result) {
+  const box = traceList(bubble);
+  const detail = call.arguments?.query || call.arguments?.cuisine || call.arguments?.dish_id
+    || call.arguments?.restaurant_id || "";
+  const item = el("li", {}, (TOOL_LABELS[call.tool] || call.tool) + (detail ? ` (${detail})` : "") + " ",
+    el("span", { class: "outcome", text: "…" }));
+  $("ol", box).append(item);
+  if (result) finishStep(bubble, result);
+  $("summary", box).textContent = `What Genie did (${$("ol", box).children.length} steps)`;
+  toBottom();
+}
+
+function finishStep(bubble, result) {
+  const outcome = [...bubble.querySelectorAll(".trace .outcome")].find((node) => node.textContent === "…");
+  if (!outcome) return;
+  outcome.className = result.ok ? "outcome ok" : "outcome failed";
+  outcome.textContent = result.ok ? "done" : `refused: ${String(result.error || "").replaceAll("_", " ").toLowerCase()}`;
+}
+
+function answerButtons() {
+  return el("div", { class: "actions" },
+    el("button", { type: "button", class: "btn primary", text: "Yes, place order", onclick: () => send("yes") }),
+    el("button", { type: "button", class: "btn secondary", text: "No", onclick: () => send("no") }));
+}
+
+function previewCard(preview) {
+  const where = [preview.deliver_to.address, preview.deliver_to.city].filter(Boolean).join(", ");
+  return el("div", { class: "preview" },
+    el("h3", { text: `Your order from ${preview.restaurant.name}` }),
+    el("ul", { class: "rows" },
+      preview.items.map((item) => el("li", {},
+        el("span", { text: `${item.quantity} x ${item.name}` }), el("span", { text: rupees(item.line_total) }))),
+      el("li", { class: "total" }, el("span", { text: "Total" }), el("span", { text: rupees(preview.total) }))),
+    el("p", { class: "facts", text: `Arrives in about ${preview.eta_minutes} minutes` }),
+    el("p", { class: "facts", text: `Deliver to: ${where || "no address on your profile yet"}` }),
+    preview.acknowledgement_reasons.map((reason) => el("p", { class: "notice", text: reason.message })),
+    answerButtons());
+}
+
+function showReply({ bubble, body }, data) {
+  conversationId = data.conversation_id;
+  sessionStorage.setItem(CONVERSATION_KEY, conversationId);
+  let text = data.reply;
+  if (data.kind === "preview" && data.preview) {   // the card below shows the same order
+    const start = text.indexOf("Here is your order");
+    if (start >= 0) text = text.slice(0, start).trim();
+  }
+  body.textContent = text;
+  body.hidden = !text;
+  if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview));
+  if (data.kind === "second_yes") bubble.append(answerButtons());
+  if (data.order) trackOrder(data.order);
+}
+
+function setBusy(value) {
+  busy = value;
+  $("#send").disabled = value;
+  $("#send").textContent = value ? "Sending…" : "Send";
+}
+
+async function send(raw) {
+  const text = String(raw).trim();
+  if (!text || busy) return;
+  setBusy(true);
+  $("#chips").hidden = true;
+  for (const button of messages.querySelectorAll(".actions button")) button.disabled = true;
+  const mine = addMessage("user", text);
+  const reply = addMessage("genie", "Thinking…");
+  reply.bubble.classList.add("pending");
+  try {
+    let final = null;
+    await streamChat({ message: text, conversation_id: conversationId }, (name, data) => {
+      if (name === "tool_call") addStep(reply.bubble, data);
+      else if (name === "tool_result") finishStep(reply.bubble, data);
+      else if (name === "message") final = data;
+      else if (name === "error") throw new Error(data.message);
+    });
+    if (!final) throw new Error("No reply came back. Please try again.");
+    showReply(reply, final);
+  } catch (error) {
+    if (error.status === 401) { showAuth(); return; }
+    if (error.status === 404 && conversationId) {   // a conversation from another session
+      conversationId = null;
+      sessionStorage.removeItem(CONVERSATION_KEY);
+      mine.bubble.remove();
+      reply.bubble.remove();
+      setBusy(false);
+      return send(text);
+    }
+    reply.body.textContent = error.message;
+    reply.bubble.classList.add("error");
+  } finally {
+    reply.bubble.classList.remove("pending");
+    setBusy(false);
+    refreshCart();
+    toBottom();
+  }
+}
+
+$("#composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const box = $("#msg");
+  const text = box.value;
+  box.value = "";
+  send(text);
+});
+$("#msg").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    $("#composer").requestSubmit();
+  }
+});
+
+async function restoreConversation(name) {
+  messages.replaceChildren();
+  let restored = false;
+  if (conversationId) {
+    try {
+      const saved = await api(`/api/chat/${encodeURIComponent(conversationId)}`);
+      for (const message of saved.messages) {
+        const added = addMessage(message.role === "user" ? "user" : "genie", message.content);
+        for (const step of message.trace || []) addStep(added.bubble, step, step);
+      }
+      restored = saved.messages.length > 0;
+    } catch {
+      conversationId = null;
+      sessionStorage.removeItem(CONVERSATION_KEY);
+    }
+  }
+  if (!restored) {
+    addMessage("genie", `Hi${name ? " " + name : ""}! I'm Genie. Tell me what you feel like eating and I'll find it, show you the order, and place it only after you say yes.`);
+  }
+  $("#chips").hidden = restored;
+}
+
+// --- sign in and out ------------------------------------------------------------
+
+let mode = "login";
+
+function setMode(next) {
+  mode = next;
+  const signup = mode === "signup";
+  for (const node of document.querySelectorAll(".signup-only")) node.hidden = !signup;
+  $("#auth-submit").textContent = signup ? "Create account" : "Log in";
+  $("#switch-text").textContent = signup ? "Already have an account?" : "New to Twiggy?";
+  $("#switch-mode").textContent = signup ? "Log in" : "Create an account";
+  $("#password").autocomplete = signup ? "new-password" : "current-password";
+  $("#auth-error").hidden = true;
+}
+$("#switch-mode").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
+
+function showAuth() {
+  $("#app").hidden = true;
+  $("#logout").hidden = true;
+  $("#who").textContent = "";
+  $("#auth").hidden = false;
+}
+
+async function enter(account) {
+  $("#auth").hidden = true;
+  $("#app").hidden = false;
+  $("#logout").hidden = false;
+  $("#who").textContent = account.user.name || account.user.email;
+  fillProfile(account.profile);
+  await restoreConversation(account.user.name);
+  refreshCart();
+  resumeOrder();
+  $("#msg").focus();
+}
+
+$("#auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = event.target.elements;
+  const problem = $("#auth-error");
+  problem.hidden = true;
+  for (const input of [fields.email, fields.password]) input.removeAttribute("aria-invalid");
+  const body = { email: fields.email.value.trim(), password: fields.password.value };
+  if (mode === "signup") Object.assign(body, { name: fields.name.value.trim(), diet: fields.diet.value, city: fields.city.value });
+  $("#auth-submit").disabled = true;
+  try {
+    const account = await api(`/api/auth/${mode}`, { method: "POST", body });
+    fields.password.value = "";
+    conversationId = null;
+    sessionStorage.removeItem(CONVERSATION_KEY);
+    await enter(account);
+  } catch (error) {
+    problem.textContent = error.message;
+    problem.hidden = false;
+    if (fields[error.field]) fields[error.field].setAttribute("aria-invalid", "true");
+  } finally {
+    $("#auth-submit").disabled = false;
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  try { await api("/api/auth/logout", { method: "POST" }); } catch { /* already signed out */ }
+  conversationId = null;
+  sessionStorage.removeItem(CONVERSATION_KEY);
+  showAuth();
+});
+
+// --- start ----------------------------------------------------------------------
+
+initPanels({ send, note });
+initProfileForm();
+$("#chips").replaceChildren(...IDEAS.map((idea) =>
+  el("button", { type: "button", class: "chip", text: idea, onclick: () => send(idea) })));
+setMode("login");
+try {
+  await enter(await api("/api/auth/me"));
+} catch {
+  showAuth();
+}

@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
 
 from .catalogue import load_catalogue
 from .commerce_routes import router as commerce_router
@@ -22,6 +23,8 @@ from .mcp_server import MCP_PATH, build_mcp
 from .ratelimit import RateLimiter
 from .routes import router
 from .seed import seed_catalogue
+from .web_routes import WEB_DIR
+from .web_routes import router as web_router
 
 _HTTP_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
 
@@ -90,6 +93,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.include_router(router)
     app.include_router(commerce_router)
     app.include_router(genie_router)
+    # Before the commerce routes, so "/api/orders/{id}/events" is not read as an order id.
+    app.include_router(web_router)
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.state.genie_model = None   # built from the settings on first use; tests set their own
     # The MCP server reads db, catalogue and settings from app.state on each call.
     # Registered as plain routes (not a mount) so "/mcp" is served without a redirect.
