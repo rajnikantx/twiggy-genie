@@ -4,19 +4,24 @@ AI food ordering over MCP: Twiggy commerce backend, MCP server and Genie chat ag
 
 ## Status
 
-Built in phases. This table is updated as each phase lands.
+Built in nine phases, each on its own branch. This table is updated as each
+phase lands.
 
-| Phase | What | State |
-|---|---|---|
-| 1 | Database, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
-| 2 | Commerce core: search, ETA, carts, guardrails, confirmations, orders, simulator | Done |
-| 3 | MCP server at `/mcp` | Not started |
-| 4 | Deployment | Not started |
-| 5-6 | Genie agent and web app | Not started |
-| 7 | Evals | Not started |
+| # | Phase | What it delivers | State |
+|---|---|---|---|
+| 1 | Foundation | Database tables, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
+| 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
+| 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Not started |
+| 4 | First deploy | A live public URL on a free host, checked from outside | Not started |
+| 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
+| 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
+| 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Not started |
+| 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
+| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
 
-The `/mcp` endpoint does not exist yet. A test token can already be created and
-used against the HTTP API below.
+Not there yet: the `/mcp` endpoint, the Genie chat, a deployed URL and eval
+results. A test token can already be created and used against the HTTP API
+below.
 
 ## Run it locally
 
