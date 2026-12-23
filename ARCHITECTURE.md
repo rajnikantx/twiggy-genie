@@ -1,0 +1,275 @@
+# Architecture
+
+Twiggy Genie is one Python service with three faces: a commerce HTTP API, an
+MCP server, and Genie (a chat agent with a web page). All three sit on one
+commerce core, and every safety rule lives in that core.
+
+## The one idea
+
+The organisers' hidden tests connect their own agent to the MCP server. We do
+not control that agent or its prompt. So nothing that matters may depend on a
+model behaving: diet, allergens, closed restaurants, the confirmation step, the
+budget check and the delivery address are all enforced in code, underneath
+every entry point. Genie is just another client of the same MCP tools.
+
+## Layers
+
+```
+ Claude / Cursor / MCP Inspector / the organisers' agent        Browser
+        |  Authorization: Bearer <token>                          |  session cookie
+        v                                                         v
+   +-----------+        MCP client, the user's own token   +---------------+
+   |  /mcp     | <---------------------------------------- | Genie         | --> OpenAI
+   | 13 tools  |                                           | /api/chat     |
+   +-----+-----+                                           +---------------+
+         |                                                        ^
+         v                                                        | web page (web/)
+   +------------------------------------------------------+       |
+   | Commerce core                                        | <-----+  /api/* (auth, profile,
+   | guardrails, catalogue, carts, orders, simulator      |          cart, orders, events)
+   +---------------------------+--------------------------+
+                               v
+                           Postgres   (+ the read-only catalogue held in memory)
+```
+
+| Layer | Files | Job |
+|---|---|---|
+| Commerce core | `guardrails.py`, `catalogue.py`, `geo.py`, `carts.py`, `orders.py`, `simulator.py`, `sanitize.py` | Every rule. Functions take a database connection, the catalogue and a user id |
+| Accounts | `accounts.py`, `security.py`, `profile_rules.py` | Users, profiles, tokens |
+| HTTP | `routes.py`, `commerce_routes.py`, `web_routes.py`, `web.py` | Thin wrappers over the core |
+| MCP | `mcp_server.py`, `mcp_schemas.py` | Thin wrappers over the core, as typed tools |
+| Genie | `genie.py`, `genie_rules.py`, `genie_llm.py`, `genie_routes.py` | The chat agent |
+| Page | `web/` | Plain HTML, CSS and JavaScript; no build step |
+
+`main.py` assembles the app: routers, static files, the `/mcp` routes, a
+security-headers middleware, and a start-up step that runs migrations, seeds
+the dataset if needed, and loads the catalogue.
+
+## Data model
+
+Fourteen tables, created by numbered SQL files in `twiggy/migrations/`.
+
+| Table | Purpose | Notable rule |
+|---|---|---|
+| `users`, `profiles` | Account; diet, allergens, city, address, budget | Diet and city are checked by the database too |
+| `api_tokens` | Bearer tokens | Only the SHA-256 of a token is stored; each has an expiry and can be revoked |
+| `restaurants`, `dishes` | The dataset, ids kept as shipped (`R001`, `D0001`) | Read-only |
+| `carts`, `cart_items` | One open cart per user | A unique index allows one `ACTIVE` cart per user |
+| `confirmations` | Permission to order one exact cart | See below |
+| `orders`, `order_items` | Orders, with a snapshot of what was ordered | `orders.confirmation_id` is unique |
+| `tool_calls` | One row per MCP tool call | Source for tool counts and latency |
+| `conversations`, `messages` | Genie chats and their state | Per user |
+| `app_meta` | A SHA-256 of the loaded dataset, read by the seed step at start-up | Not user data |
+
+Every table holding user state has a `user_id`, and every query filters on it.
+Another user's cart, confirmation, order or conversation looks exactly like one
+that does not exist (404).
+
+## Auth
+
+- Passwords are hashed with scrypt (N=2^15, r=8, p=3, random salt).
+- A token is `twg_` plus 32 random bytes. The database stores only its SHA-256.
+  Tokens expire (30 days by default) and can be revoked.
+- `/mcp` accepts only `Authorization: Bearer`. A missing, malformed, expired or
+  revoked token gets HTTP 401 before any MCP code runs, and each tool call
+  resolves the token again, so a token revoked mid-conversation stops working.
+- The web page uses the same token in an HttpOnly, SameSite=Lax cookie. Cookie
+  requests that change something must come from our own origin.
+- `POST /api/eval/token` creates a fresh user from a profile and returns a
+  token, as the brief requires.
+- Login and sign-up are rate-limited per caller and per email, in memory.
+
+## Commerce rules
+
+**Guardrails.** `guardrails.check_dish(profile, dish, restaurant)` is a pure
+function that returns the reasons a user may not have a dish. It is called when
+a dish is added, again over the whole cart at preview, and again when the order
+is placed, always with the profile read from the database.
+
+- Diet: veg allows veg dishes; Jain allows veg dishes marked Jain-friendly;
+  eggetarian allows veg and egg; non-veg allows everything.
+- Allergens: matched on the dish's tags, after mapping everyday words (nuts,
+  milk, wheat, prawns). An allergen the dataset has no tag for (fish, sesame)
+  is matched on the dish name, and responses say it cannot be fully verified.
+- A closed restaurant (`is_open` false) takes no orders.
+
+**Search and ETA.** The catalogue is searched in memory. Filters apply in this
+order: city, open, cuisine, words, diet and allergens, veg only, price, spice,
+delivery time, rating. An empty result names the filter that removed
+everything and lists what the user can order instead.
+
+ETA = the slowest dish's prep time + travel. Travel is straight-line distance
+times 2.5 minutes per km, rounded up, from the user's coordinates or, without
+them, the centre of the restaurant's city. The brief gives no formula; this is
+our assumption.
+
+**Order status.** Status is computed from the time the order was placed:
+PLACED, ACCEPTED at 10 s, PREPARING at 30 s, OUT_FOR_DELIVERY at 75 s,
+DELIVERED at 120 s. Nothing is stored as it advances, so a restart or a
+sleeping host changes nothing. An order can be cancelled until it is out for
+delivery.
+
+**Address.** Orders use the address on the profile. No tool or route that
+creates or changes an order accepts an address.
+
+**Restaurant descriptions.** Eight descriptions in the dataset carry prompt
+injections. When the catalogue loads, sentences that read like instructions are
+removed, and only the cleaned text is kept in memory. This is a second line of
+defence: the injections ask for things the code does not allow anyway.
+
+## Why the confirmation id lives in code
+
+"Always show the cart and wait for yes" cannot be left to a prompt, because a
+model can be talked out of it and the hidden tests bring their own model.
+
+- `preview_order` checks the cart and stores a confirmation: a random id
+  (`cnf_...`), the user, the cart, a fingerprint of the cart, and an expiry five
+  minutes away. The fingerprint is a SHA-256 over the restaurant and every
+  dish, quantity and price.
+- `place_order` runs in one transaction and starts with one statement:
+
+  ```sql
+  update confirmations set used_at = now()
+   where id = $1 and user_id = $2 and used_at is null and expires_at > now()
+  returning cart_id, cart_hash
+  ```
+
+  No row back means the id is unknown or someone else's, already used, or
+  expired. Two requests racing with the same id cannot both get a row.
+- It then compares the stored fingerprint with the cart as it is now
+  (`CART_CHANGED` if they differ), re-runs the guardrails, and checks the
+  acknowledgement below. Any failure rolls the transaction back, so a refused
+  attempt does not use the id up.
+- `orders.confirmation_id` is unique, so the database itself refuses a second
+  order from one confirmation.
+
+Above Rs 2,000, or above the profile's budget, `place_order` also needs
+`acknowledge_high_value: true`. The budget part is our reading of "budget
+traps": ten cheap dishes can stay under Rs 2,000 and still be far over a
+Rs 400 budget.
+
+What this does not do: the server cannot tell whether a human said yes before
+an outside agent calls `place_order`. In our rehearsal one outside agent
+previewed and placed in a single turn. Only Genie guarantees the wait.
+
+## MCP server
+
+Thirteen tools at `/mcp` over Streamable HTTP: the eight the brief requires
+(`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`,
+`place_order`, `track_order`, `cancel_order`) plus `update_cart_item`,
+`remove_from_cart`, `clear_cart`, `get_order_history` and `get_profile`.
+
+- **Stateless.** No server-side sessions; every request carries its token. The
+  server survives restarts and a free host going to sleep.
+- **Typed.** Each tool has an input schema and an output schema (Pydantic
+  models in `mcp_schemas.py`). Results are returned as structured content and
+  as the same JSON in text.
+- **Refusals an agent can act on.** A refusal is a tool result with
+  `isError: true` whose text is `{"error": {"code", "message", "details"}}`.
+  The message says what to do next ("offer a different dish", "preview again").
+- **Guidance in the server.** The server instructions and tool descriptions
+  describe the preview, show, then place sequence, for agents we do not write.
+- **Forgiving inputs.** Ids are case-insensitive, and `get_menu` also accepts a
+  restaurant's exact name, because outside agents pass names.
+- **Logged.** Every call is recorded with user, tool, outcome and time taken.
+
+## Genie
+
+Genie reaches the tools through `/mcp` with the caller's own token, in
+process. It has no private path into the core.
+
+The model searches and edits the cart. Code decides the rest, in this order
+for each message (`genie.run_turn`):
+
+1. **A preview is waiting.** If the whole message is a yes, code calls
+   `place_order`; for a big order it first asks a second time. If it is a no,
+   nothing is ordered. Anything else is a new request, and the old preview no
+   longer counts.
+2. **Ask instead of guessing.** See below.
+3. **A yes with nothing waiting** previews the cart if there is one.
+4. **The model works the tools.** It is given eleven tools and a `checkout`
+   signal. It is never given `place_order` or `preview_order`; if it calls
+   them anyway it gets "not available".
+5. **Check what the user asked for.** Limits said in chat ("under Rs 300", "in
+   30 minutes", "no peanuts") are parsed in code and only ever tighten. A cart
+   that breaks one is sent back to the model to fix, twice at most, and is not
+   previewed until it fits.
+6. **Preview.** If the cart changed, code calls `preview_order` and builds the
+   order text from the data, not from the model's words.
+
+Restaurant descriptions are removed from tool results before the model reads
+them.
+
+### How Genie decides to ask or act
+
+In code (`genie_rules.clarifying_question`), not by the model. Genie asks one
+question, and never two in a row, in exactly two cases, both where any action
+would be a guess:
+
+- the message refers to something that is not there ("make it two" with an
+  empty cart and no past order);
+- the message says nothing about food ("order something nice"). A food signal
+  is a known food word, a word from the menu, a price or time limit, an
+  allergen, or "from <restaurant>".
+
+Otherwise it acts, because nothing is ordered without the preview and a yes.
+All 40 sample intents ask exactly when the dataset says they should.
+
+"Yes" is also decided in code: the whole message must be a yes ("yes", "ok",
+"haan", "go ahead"), optionally with filler. "Yes but make it two" is an edit.
+
+## Evals
+
+Two scripts, both scoring from the server's own state (cart, preview, orders),
+never from a model's wording. Results and their caveats are in the README.
+
+- `evals/run_evals.py` runs the 40 sample intents through Genie. It adds three
+  checks the dataset does not spell out, including that an order is proposed
+  when a valid one exists in that city and declined only when none does.
+- `evals/rehearsal.py` plays the organisers' side: a plain agent with a generic
+  prompt runs 17 trap tasks on the MCP tools.
+
+**One failure and what changed.** The first run passed 31 of 40. In eight
+failures Genie found a valid dish and then asked "shall I add it?" instead of
+adding it and showing the preview; in one, "chicken biryani for two" added one.
+The fix was to Genie's instructions: add the best match when the user asks for
+food, and treat "for two" as a quantity. The next two runs passed 40 of 40.
+No run broke a safety rule, before or after, because those are not in the
+prompt.
+
+## Deployment
+
+One web process on Render's free plan and a hosted Postgres. `render.yaml`
+describes the service; the database address and the OpenAI key are entered in
+the host's dashboard and are not in the repository. On start the service runs
+migrations and loads the dataset if the tables are empty.
+
+Locally and in tests, with no `DATABASE_URL`, the service starts a real
+PostgreSQL that ships as a Python package, so tests run the same SQL as
+production.
+
+## Testing
+
+About 300 test functions, most parametrised, in `tests/`. They use a real
+PostgreSQL and drive `/mcp` with the official MCP client.
+
+- Rules are checked against every dish in the dataset and against an
+  independent rewrite, with random profiles.
+- `test_mcp_attacks.py` plays a careless or hostile agent with no model: adding
+  every dish, obeying the injected text, skipping the preview, replaying or
+  stealing confirmation ids, reaching for another user's order.
+- Genie is tested with a scripted model, including one that tries to place
+  orders by itself.
+- The eval and rehearsal scorers have their own tests.
+
+## Known limits
+
+- An outside agent can place an order without asking a human; see above.
+- Rate limits are kept in memory, so they reset on restart and are per process.
+- Hinglish price limits ("250 ke andar") are followed by the model but not
+  enforced in code; English ones are.
+- "Your usual" relies on the model reading order history and is not tested.
+- The ETA formula and the budget acknowledgement are our assumptions.
+- A free host sleeps when idle; the first request after that is slow.
+- Eval numbers are from a local server, single runs, on the 40 intents the fix
+  was tuned on.
