@@ -11,7 +11,7 @@ phase lands.
 |---|---|---|---|
 | 1 | Foundation | Database tables, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
 | 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
-| 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; not yet tried in Claude Desktop, Cursor or MCP Inspector |
+| 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; MCP Inspector lists the tools on the live address. Not yet tried in Claude Desktop or Cursor |
 | 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
@@ -23,9 +23,13 @@ Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
 first request after a quiet spell can take about a minute.
 
-Not there yet: the Genie chat and eval results. The MCP server is tested with
-the official MCP Python client only, locally and against the live address; it
-has not been connected to Claude Desktop, Cursor or MCP Inspector yet.
+Not there yet: the Genie chat and eval results.
+
+Real-client check of the MCP server, against the live address: MCP Inspector
+connected with a test token and listed the 13 tools, and its command-line mode
+also called `search_restaurants` successfully. Beyond that, only the official
+MCP Python client has run the full order flow. Claude Desktop and Cursor have
+not been tried.
 
 ## Run it locally
 
@@ -124,7 +128,12 @@ client):
 
 With MCP Inspector: run `npx @modelcontextprotocol/inspector`, choose the
 Streamable HTTP transport, enter the URL above and add the `Authorization`
-header.
+header with the value `Bearer twg_...`.
+
+If Inspector shows "Failed to fetch", the token is missing or wrong. The server
+uses plain bearer tokens and has no OAuth sign-in page, so a client that gets a
+401 and then looks for one finds nothing. Get a fresh token and send it in the
+`Authorization` header.
 
 | Tool | What it does |
 |---|---|
