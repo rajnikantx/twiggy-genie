@@ -11,7 +11,7 @@ phase lands.
 |---|---|---|---|
 | 1 | Foundation | Database tables, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
 | 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
-| 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Not started |
+| 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; not yet tried in Claude Desktop, Cursor or MCP Inspector |
 | 4 | First deploy | A live public URL on a free host, checked from outside | Not started |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
@@ -19,9 +19,9 @@ phase lands.
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
 | 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
 
-Not there yet: the `/mcp` endpoint, the Genie chat, a deployed URL and eval
-results. A test token can already be created and used against the HTTP API
-below.
+Not there yet: the Genie chat, a deployed URL and eval results. The MCP server
+is tested with the official MCP Python client only; it has not been connected
+to Claude Desktop, Cursor or MCP Inspector yet.
 
 ## Run it locally
 
@@ -95,10 +95,79 @@ the same profile fields) and create a long-lived token with `POST /api/tokens`.
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`.
 
+## MCP server
+
+The MCP endpoint is `/mcp` (Streamable HTTP). Every request must carry a user's
+token as `Authorization: Bearer <token>`; a missing, wrong, expired or revoked
+token gets HTTP 401. The token decides whose cart and orders the tools touch.
+Get a test token as shown above.
+
+Connect an MCP client with a config like this (the exact file depends on the
+client):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer twg_..." }
+    }
+  }
+}
+```
+
+With MCP Inspector: run `npx @modelcontextprotocol/inspector`, choose the
+Streamable HTTP transport, enter the URL above and add the `Authorization`
+header.
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Find open restaurants and dishes; results already respect the user's diet and allergens |
+| `get_menu` | A restaurant's dishes, each marked allowed or blocked for this user |
+| `add_to_cart` | Add a dish by id |
+| `view_cart` | Items, total, delivery time, warnings |
+| `preview_order` | Check the cart and return a `confirmation_id`; orders nothing |
+| `place_order` | Place the previewed order; needs that `confirmation_id` |
+| `track_order` | Status of an order (the latest one if no id is given) |
+| `cancel_order` | Cancel an order that is not yet out for delivery |
+| `update_cart_item`, `remove_from_cart`, `clear_cart` | Edit the cart |
+| `get_order_history`, `get_profile` | Past orders; the user's diet, allergens, city, budget |
+
+The first eight are the required contract; the rest are extras. Every tool has
+a typed input schema and a typed output schema. A successful call returns the
+result as structured content and as the same JSON in text.
+
+A refusal is a tool result with `isError: true` whose text is JSON:
+`{"error": {"code": "...", "message": "...", "details": {...}}}`. The codes:
+
+| Code | Meaning |
+|---|---|
+| `DIET_VIOLATION`, `ALLERGEN_VIOLATION` | The user must not have this dish |
+| `RESTAURANT_CLOSED` | The restaurant takes no orders |
+| `CART_HAS_OTHER_RESTAURANT` | A cart holds one restaurant; pass `replace_cart` to start over |
+| `CART_EMPTY`, `NOT_IN_CART`, `CART_FULL`, `INVALID_QUANTITY` | Cart problems |
+| `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_ALREADY_USED` | The confirmation id cannot be used |
+| `CART_CHANGED` | The cart no longer matches what was previewed; preview again |
+| `ACK_REQUIRED` | The total is above Rs 2,000 or above the user's budget; ask the user, then pass `acknowledge_high_value: true` |
+| `NOT_CANCELLABLE` | The order is already out for delivery or delivered |
+| `NOT_FOUND`, `INVALID_REQUEST`, `UNAUTHORIZED` | Unknown id, bad argument, bad token |
+
+Arguments that do not fit a tool's input schema are refused by the MCP library
+itself, with a plain-text message instead of this JSON.
+
+Each tool call is recorded (user, tool, outcome, error code, time taken) in the
+`tool_calls` table.
+
+What the server cannot do: it cannot tell whether a human actually said yes
+before an outside agent calls `place_order`. It guarantees that a preview
+happened for the exact cart and that big orders carry an explicit
+acknowledgement; waiting for the user is up to the agent. Genie (phase 5)
+enforces that wait in its own code.
+
 ## Commerce rules
 
-All of these live in the commerce core, underneath the HTTP routes (and later
-the MCP tools), so no client can skip them.
+All of these live in the commerce core, underneath the HTTP routes and the MCP
+tools, so no client can skip them.
 
 - **Search filters:** `city` (defaults to the profile's city), `cuisine`,
   `query`, `veg_only`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice`,
@@ -155,6 +224,8 @@ twiggy/            application code
   orders.py        confirmation ids, placing, tracking, cancelling
   simulator.py     order status from elapsed time
   commerce_routes.py  HTTP routes: search, menu, cart, orders
+  mcp_server.py    the MCP endpoint and its tools
+  mcp_schemas.py   typed results of the MCP tools
 tests/             pytest suite
 data/              the dataset, as shipped
 ```
