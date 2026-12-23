@@ -45,13 +45,15 @@ def _signup_fields(body: dict) -> tuple[str, str, str]:
     return email.strip().lower(), password, name.strip()
 
 
-@router.get("/healthz")
+# HEAD is accepted as well as GET: uptime monitors (UptimeRobot's free plan,
+# for one) check with HEAD and would report the service as down on a 405.
+@router.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz() -> dict:
     """Cheap liveness check: does not touch the database."""
     return {"status": "ok"}
 
 
-@router.get("/readyz")
+@router.api_route("/readyz", methods=["GET", "HEAD"])
 def readyz(request: Request) -> dict:
     with request.app.state.db.connection() as conn:
         conn.execute("select 1")
