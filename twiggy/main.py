@@ -10,12 +10,14 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from .catalogue import load_catalogue
 from .commerce_routes import router as commerce_router
 from .config import Settings, load_settings
 from .db import Database, migrate, open_database
 from .errors import ApiError
+from .mcp_server import MCP_PATH, build_mcp
 from .ratelimit import RateLimiter
 from .routes import router
 from .seed import seed_catalogue
@@ -34,7 +36,7 @@ class SecurityHeaders:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        is_api = scope["path"].startswith("/api/")
+        is_api = scope["path"].startswith(("/api/", MCP_PATH))
 
         async def send_with_headers(message) -> None:
             if message["type"] == "http.response.start":
@@ -70,7 +72,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             app.state.db = await run_in_threadpool(prepare_database, settings)
             app.state.catalogue = await run_in_threadpool(load_catalogue, app.state.db)
         try:
-            yield
+            # The MCP endpoint only answers while its session manager is running.
+            async with mcp_server.session_manager.run():
+                yield
         finally:
             if owns_db:
                 app.state.db.close()
@@ -84,6 +88,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.add_middleware(SecurityHeaders)
     app.include_router(router)
     app.include_router(commerce_router)
+    # The MCP server reads db, catalogue and settings from app.state on each call.
+    # Registered as plain routes (not a mount) so "/mcp" is served without a redirect.
+    mcp_server, mcp_endpoint = build_mcp(app.state)
+    app.router.routes.append(Route(MCP_PATH, endpoint=mcp_endpoint))
+    app.router.routes.append(Route(MCP_PATH + "/", endpoint=mcp_endpoint))
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
