@@ -12,16 +12,20 @@ phase lands.
 | 1 | Foundation | Database tables, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
 | 2 | Commerce core | Search with filters and delivery ETA, menus, carts, diet and allergen guardrails, confirmation ids, orders, order-status simulator | Done |
 | 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; not yet tried in Claude Desktop, Cursor or MCP Inspector |
-| 4 | First deploy | A live public URL on a free host, checked from outside | Settings ready (see "Deploy"); not deployed yet |
+| 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Not started |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Not started |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Not started |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
 | 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
 
-Not there yet: the Genie chat, a deployed URL and eval results. The MCP server
-is tested with the official MCP Python client only; it has not been connected
-to Claude Desktop, Cursor or MCP Inspector yet.
+Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
+`https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
+first request after a quiet spell can take about a minute.
+
+Not there yet: the Genie chat and eval results. The MCP server is tested with
+the official MCP Python client only, locally and against the live address; it
+has not been connected to Claude Desktop, Cursor or MCP Inspector yet.
 
 ## Run it locally
 
@@ -43,7 +47,9 @@ The first start takes about 10 seconds: it creates the tables and loads the
 ## Get a test token
 
 `POST /api/eval/token` creates a fresh user with the profile you send and
-returns a bearer token for that user. Every field is optional.
+returns a bearer token for that user. Every field is optional. The examples use
+a local server; against the live service, replace `http://localhost:8000` with
+`https://twiggy-genie-serk.onrender.com`.
 
 ```bash
 curl -s -X POST http://localhost:8000/api/eval/token \
@@ -166,8 +172,14 @@ enforces that wait in its own code.
 
 ## Deploy
 
-Not deployed yet. These are the prepared settings and the steps; nothing below
-has been run against a real host.
+Deployed on Render's free plan with a hosted Postgres, following the steps
+below. Checked from outside after the deploy: both health pages, a test token,
+search, and a full order through `/mcp` (refused without a token; diet refusal;
+preview, place, a refused second use of the confirmation id, track, cancel).
+
+Not checked on the live service: that rate limits count callers separately
+(it depends on how many entries the host's proxies add to `X-Forwarded-For`),
+and the keep-awake monitor in step 5, which is not set up yet.
 
 The service is one web process plus a hosted Postgres. `render.yaml` describes
 the web service for Render's free plan; `.python-version` pins Python 3.15, the
