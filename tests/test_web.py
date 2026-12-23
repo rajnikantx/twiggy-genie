@@ -57,7 +57,7 @@ def test_the_page_has_no_inline_script_or_style_for_the_policy_to_block():
 def test_every_file_the_page_refers_to_is_served(client):
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     referenced = set(re.findall(r'(?:href|src)="(/static/[^"]+)"', html))
-    assert referenced == {"/static/app.css", "/static/app.js"}
+    assert referenced == {"/static/app.css", "/static/app.js", "/static/favicon.svg"}
     for script in WEB_DIR.glob("*.js"):                           # and what the scripts import
         referenced |= {"/static/" + name for name in
                        re.findall(r'from "\./([\w.-]+)"', script.read_text(encoding="utf-8"))}
@@ -65,8 +65,21 @@ def test_every_file_the_page_refers_to_is_served(client):
     for path in sorted(referenced):
         response = client.get(path)
         assert response.status_code == 200, path
-        expected = "text/css" if path.endswith(".css") else "javascript"
+        expected = {"css": "text/css", "svg": "image/svg+xml"}.get(path.rsplit(".", 1)[1], "javascript")
         assert expected in response.headers["content-type"], path
+
+
+def test_the_page_is_laid_out_for_phones_and_touch():
+    css = (WEB_DIR / "app.css").read_text(encoding="utf-8")
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'name="viewport" content="width=device-width, initial-scale=1"' in html
+    assert "@media (max-width: 900px)" in css and "@media (max-width: 520px)" in css
+    # Touch targets: buttons, inputs, the cart stepper and the allergen rows are 44px.
+    assert re.search(r"\.btn \{[^}]*min-height: 44px", css)
+    assert re.search(r"input:not\(\[type=\"checkbox\"\]\), select, textarea \{[^}]*min-height: 44px", css)
+    assert re.search(r"\.stepper button \{[^}]*width: 44px; height: 44px", css)
+    assert re.search(r"\.checks label \{[^}]*min-height: 44px", css)
+    assert re.search(r"\.chip \{[^}]*min-height: 44px", css)
 
 
 def test_unknown_paths_and_files_outside_the_web_folder_are_not_served(client):
