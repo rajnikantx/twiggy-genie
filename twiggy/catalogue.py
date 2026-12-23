@@ -80,10 +80,17 @@ def normalize_id(value: Any, prefix: str) -> str:
 
 def get_restaurant(catalogue: Catalogue, restaurant_id: Any) -> dict:
     restaurant = catalogue.restaurants.get(normalize_id(restaurant_id, "R"))
+    if restaurant is None and isinstance(restaurant_id, str) and restaurant_id.strip():
+        # Agents often pass the name the user gave them. Only an exact name counts
+        # (ignoring case and spacing), and only if exactly one restaurant has it.
+        wanted = _key(restaurant_id)
+        matches = [r for r in catalogue.restaurants.values() if _key(r["name"]) == wanted]
+        if len(matches) == 1:
+            restaurant = matches[0]
     if restaurant is None:
         raise ApiError(404, "NOT_FOUND",
-                       f"No restaurant with id {restaurant_id!r}. Restaurant ids look like R001; "
-                       "find them with search_restaurants.")
+                       f"No restaurant with id or exact name {restaurant_id!r}. Restaurant ids "
+                       "look like R001; find them with search_restaurants.")
     return restaurant
 
 
