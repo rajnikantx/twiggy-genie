@@ -321,6 +321,13 @@ def test_health_checks(client):
     assert client.get("/readyz").json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize("path", ["/healthz", "/readyz"])
+def test_health_checks_answer_head_requests_from_uptime_monitors(client, path):
+    response = client.head(path)
+    assert response.status_code == 200
+    assert response.content == b""
+
+
 def test_an_unexpected_failure_does_not_leak_details(app):
     def boom():
         raise RuntimeError("database password is hunter2")
