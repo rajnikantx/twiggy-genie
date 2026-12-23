@@ -9,7 +9,7 @@ Built in phases. This table is updated as each phase lands.
 | Phase | What | State |
 |---|---|---|
 | 1 | Database, dataset seed, sign-up, login, profile, API tokens, `POST /api/eval/token` | Done |
-| 2 | Commerce core: search, ETA, carts, guardrails, confirmations, orders, simulator | Not started |
+| 2 | Commerce core: search, ETA, carts, guardrails, confirmations, orders, simulator | Done |
 | 3 | MCP server at `/mcp` | Not started |
 | 4 | Deployment | Not started |
 | 5-6 | Genie agent and web app | Not started |
@@ -77,9 +77,51 @@ the same profile fields) and create a long-lived token with `POST /api/tokens`.
 | `GET /api/auth/me` | Current user and profile | Yes |
 | `GET`, `PUT`, `PATCH /api/profile` | Read or change the profile | Yes |
 | `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | Manage API tokens | Yes |
+| `GET /api/restaurants` | Search with filters (see below) | Yes |
+| `GET /api/restaurants/{id}/menu` | Menu; each dish marked allowed or blocked for this user | Yes |
+| `GET /api/cart`, `DELETE /api/cart` | View or empty the cart | Yes |
+| `POST /api/cart/items` | Add a dish (`dish_id`, `quantity`, `replace_cart`) | Yes |
+| `PUT`, `DELETE /api/cart/items/{dish_id}` | Change a quantity or remove a dish | Yes |
+| `POST /api/orders/preview` | Check the cart and return a `confirmation_id` | Yes |
+| `POST /api/orders` | Place the order (`confirmation_id`, `acknowledge_high_value`) | Yes |
+| `GET /api/orders`, `/api/orders/latest`, `/api/orders/{id}` | List and track orders | Yes |
+| `POST /api/orders/{id}/cancel` | Cancel an order | Yes |
 | `GET /healthz`, `GET /readyz` | Health checks | No |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`.
+
+## Commerce rules
+
+All of these live in the commerce core, underneath the HTTP routes (and later
+the MCP tools), so no client can skip them.
+
+- **Search filters:** `city` (defaults to the profile's city), `cuisine`,
+  `query`, `veg_only`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice`,
+  `max_spice`, `exclude_allergens`, `include_closed`, `sort`, `limit`. Dishes the
+  user's diet or allergens rule out are never offered.
+- **Delivery ETA** = the slowest dish's prep time + travel. Travel is
+  straight-line distance x 2.5 minutes per km, rounded up, measured from the
+  user's coordinates or, without them, the centre of the restaurant's city.
+  The brief gives no formula; this one is our assumption.
+- **Open or closed:** the dataset's `is_open` flag decides. Closed restaurants
+  are hidden from search by default and refuse add, preview and place.
+- **Diet and allergens:** checked when a dish is added, again at preview and
+  again when the order is placed. Allergens with no label in the dataset (fish,
+  sesame) are matched on the dish name only, and responses say so.
+- **Carts:** one open cart per user, one restaurant per cart. Totals are item
+  prices only (no fees or tax).
+- **Confirmation id:** `preview` issues an id for this user and this exact cart.
+  It expires after 5 minutes and works once. `place` refuses an id that is
+  missing, expired, used, someone else's, or issued for a different cart.
+- **Big orders:** above Rs 2,000, or above the profile's budget, `place` also
+  needs `"acknowledge_high_value": true`.
+- **Address:** always taken from the profile. No request can set one.
+- **Order status:** PLACED, ACCEPTED at 10 s, PREPARING at 30 s,
+  OUT_FOR_DELIVERY at 75 s, DELIVERED at 120 s, computed from the time the
+  order was placed (`SIMULATOR_SPEED` scales it). An order can be cancelled
+  until it is out for delivery.
+- **Restaurant descriptions:** sentences that read like instructions to an
+  assistant are removed before any description leaves the service.
 
 ## Tests
 
@@ -98,8 +140,16 @@ twiggy/            application code
   accounts.py      users, profiles, tokens (plain SQL)
   profile_rules.py one place that decides what a diet, allergen, city, budget mean
   security.py      password hashing and tokens
-  routes.py        HTTP routes
+  routes.py        HTTP routes: accounts, profile, tokens
   seed.py          loads the dataset
+  guardrails.py    diet, allergen, closed-restaurant and big-order rules
+  sanitize.py      strips instruction-like text from restaurant descriptions
+  catalogue.py     search and menus (in memory)
+  geo.py           distance and travel time
+  carts.py         carts
+  orders.py        confirmation ids, placing, tracking, cancelling
+  simulator.py     order status from elapsed time
+  commerce_routes.py  HTTP routes: search, menu, cart, orders
 tests/             pytest suite
 data/              the dataset, as shipped
 ```
