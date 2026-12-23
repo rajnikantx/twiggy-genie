@@ -11,6 +11,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .catalogue import load_catalogue
+from .commerce_routes import router as commerce_router
 from .config import Settings, load_settings
 from .db import Database, migrate, open_database
 from .errors import ApiError
@@ -66,6 +68,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if owns_db:
             app.state.db = await run_in_threadpool(prepare_database, settings)
+            app.state.catalogue = await run_in_threadpool(load_catalogue, app.state.db)
         try:
             yield
         finally:
@@ -77,8 +80,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.state.limiter = RateLimiter()
     if db is not None:
         app.state.db = db
+        app.state.catalogue = load_catalogue(db)
     app.add_middleware(SecurityHeaders)
     app.include_router(router)
+    app.include_router(commerce_router)
 
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:

@@ -49,6 +49,14 @@ def database(tmp_path_factory):
     server.cleanup()
 
 
+@pytest.fixture(scope="session")
+def catalogue(database):
+    """The read-only catalogue, loaded from the seeded database once."""
+    from twiggy.catalogue import load_catalogue
+
+    return load_catalogue(database)
+
+
 @pytest.fixture
 def db(database):
     """The shared database; accounts created by a test are removed after it."""

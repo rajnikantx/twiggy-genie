@@ -11,6 +11,7 @@ class ApiError(Exception):
         *,
         field: str | None = None,
         headers: dict[str, str] | None = None,
+        details: dict | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
@@ -18,9 +19,13 @@ class ApiError(Exception):
         self.message = message
         self.field = field
         self.headers = headers
+        #: Extra machine-readable facts about the refusal (safe to show the caller).
+        self.details = details
 
     def to_body(self) -> dict:
         error: dict = {"code": self.code, "message": self.message}
         if self.field:
             error["field"] = self.field
+        if self.details:
+            error["details"] = self.details
         return {"error": error}
