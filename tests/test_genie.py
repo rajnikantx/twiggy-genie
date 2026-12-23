@@ -289,7 +289,23 @@ def test_without_an_openai_key_the_code_side_rules_still_work(db):
         asked = client.post("/api/chat", headers=headers, json={"message": "something nice"}).json()
         assert asked["kind"] == "question" and asked["usage"]["model"] == "none"
         stuck = client.post("/api/chat", headers=headers, json={"message": "a dosa"}).json()
-        assert "can't reach my language model" in stuck["reply"]
+        assert "OPENAI_API_KEY setting is missing" in stuck["reply"]    # says what is wrong
+        assert stuck["kind"] == "message" and stuck["trace"] == []
+
+
+def test_the_key_alone_is_enough_because_the_model_name_has_a_default(db):
+    from twiggy.config import DEFAULT_OPENAI_MODEL, load_settings
+    from twiggy.genie_routes import _model
+
+    assert load_settings({}).openai_model == DEFAULT_OPENAI_MODEL == "gpt-5.4-mini"
+    assert load_settings({"OPENAI_MODEL": "   "}).openai_model == DEFAULT_OPENAI_MODEL
+    assert load_settings({"OPENAI_MODEL": "gpt-5.5"}).openai_model == "gpt-5.5"
+    for model_setting in ("", "gpt-5.5"):
+        app = create_app(make_settings(openai_api_key="test-key-not-real",
+                                       openai_model=model_setting), db=db)
+        assert _model(app.state).name == (model_setting or DEFAULT_OPENAI_MODEL)
+    # A model name without a key is still "no model".
+    assert _model(create_app(make_settings(openai_model="gpt-5.5"), db=db).state).name == "none"
 
 
 def test_a_conversation_belongs_to_one_user(genie, db):

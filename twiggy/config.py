@@ -8,6 +8,9 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
+#: The model Genie uses when OPENAI_MODEL is not set, so the key alone is enough.
+DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -84,7 +87,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         token_ttl_days=int(_positive(env.get("TOKEN_TTL_DAYS"), 30)),
         simulator_speed=_positive(env.get("SIMULATOR_SPEED"), 1.0),
         openai_api_key=text("OPENAI_API_KEY"),
-        openai_model=text("OPENAI_MODEL"),
+        openai_model=text("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL,
         port=port,
         trusted_proxy_hops=_whole(env.get("TRUSTED_PROXY_HOPS"), 0, low=0, high=5),
         db_pool_max=_whole(env.get("DB_POOL_MAX"), 10, low=1, high=50),

@@ -22,9 +22,10 @@ from mcp.client.streamable_http import streamable_http_client
 from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
+from .config import DEFAULT_OPENAI_MODEL
 from .errors import ApiError
 from .genie import HISTORY_MESSAGES, TurnResult, run_turn
-from .genie_llm import ChatModel, ModelReply, ModelUnavailable, OpenAIChatModel
+from .genie_llm import NOT_CONFIGURED, ChatModel, ModelReply, ModelUnavailable, OpenAIChatModel
 from .mcp_server import MCP_PATH
 from .web import Caller, current_user, json_object, request_token
 
@@ -35,11 +36,11 @@ _INTERNAL = "http://genie.internal"
 
 
 class _NoModel:
-    """Used when no OpenAI key or model is configured."""
+    """Used when no OpenAI key is configured."""
     name = "none"
 
     async def complete(self, messages: list[dict], tools: list[dict]) -> ModelReply:
-        raise ModelUnavailable("not configured")
+        raise ModelUnavailable(NOT_CONFIGURED)
 
 
 def _dish_words(state: Any) -> frozenset[str]:
@@ -57,8 +58,10 @@ def _dish_words(state: Any) -> frozenset[str]:
 def _model(state: Any) -> ChatModel:
     if getattr(state, "genie_model", None) is None:
         settings = state.settings
-        state.genie_model = (OpenAIChatModel(settings.openai_api_key, settings.openai_model)
-                             if settings.openai_api_key and settings.openai_model else _NoModel())
+        # The key is the only thing that must be supplied; the model name has a default.
+        state.genie_model = (
+            OpenAIChatModel(settings.openai_api_key, settings.openai_model or DEFAULT_OPENAI_MODEL)
+            if settings.openai_api_key else _NoModel())
     return state.genie_model
 
 

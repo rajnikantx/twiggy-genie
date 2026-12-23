@@ -34,6 +34,10 @@ class ChatModel(Protocol):
         ...
 
 
+#: The reason given when no OpenAI key is set at all (as opposed to a failed call).
+NOT_CONFIGURED = "not configured"
+
+
 class ModelUnavailable(Exception):
     """The model could not be reached or is not configured."""
 

@@ -12,12 +12,15 @@ depend on a model's judgement:
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from . import genie_rules as rules
-from .genie_llm import ChatModel, ModelUnavailable
+from .genie_llm import NOT_CONFIGURED, ChatModel, ModelUnavailable
+
+logger = logging.getLogger("twiggy.genie")
 
 MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart", "update_cart_item",
                "remove_from_cart", "clear_cart", "view_cart", "track_order", "cancel_order",
@@ -190,8 +193,14 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
     while result.model_calls < MAX_STEPS:
         try:
             reply = await model.complete(messages, schemas)
-        except ModelUnavailable:
-            result.reply = "I can't reach my language model right now. Please try again in a moment."
+        except ModelUnavailable as error:
+            if str(error) == NOT_CONFIGURED:
+                result.reply = ("Genie's language model is not set up on this server yet: the "
+                                "OPENAI_API_KEY setting is missing. Nothing was changed.")
+            else:
+                # The reason (e.g. AuthenticationError, RateLimitError) goes to the server log.
+                logger.warning("language model call failed: %s", error)
+                result.reply = "I can't reach my language model right now. Please try again in a moment."
             return result
         result.model_calls += 1
         result.prompt_tokens += reply.prompt_tokens

@@ -193,8 +193,9 @@ conversation. With `"stream": true` the reply is a stream of events
 text, its `kind`, the tool trace, the cart preview or order, and token usage.
 `GET /api/chat/{conversation_id}` returns a conversation's messages.
 
-Genie needs `OPENAI_API_KEY` and `OPENAI_MODEL`. Without them the rules below
-still run, but any turn that needs the model answers that it cannot reach it.
+Genie needs `OPENAI_API_KEY`. `OPENAI_MODEL` is optional and defaults to
+`gpt-5.4-mini`. Without a key the rules below still run, but any turn that
+needs the model answers that the key is missing.
 
 Genie reaches the tools through `/mcp` with the caller's own token, exactly as
 an outside agent would, so every server-side rule applies to it too. The model
