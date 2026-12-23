@@ -16,14 +16,16 @@ phase lands.
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Agent and `POST /api/chat` done. Tests use a scripted model; five conversations were also tried by hand with a real model (`gpt-5.4-mini`) on a local server. Live: one request checked on the live address returned a correct order preview |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), run against a local server, plus a rehearsal of the hidden tests with a plain outside agent on the MCP tools (see "Hidden-test rehearsal"). Not done: a run of either against the live service |
-| 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | Not started |
+| 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | `ARCHITECTURE.md` written and this README brought up to date. A GitHub Actions workflow runs the tests on every push and pull request. Not done: the demo video |
 | 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
 
 Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
 first request after a quiet spell can take about a minute.
 
-Not there yet: `ARCHITECTURE.md`, checks on every push, and the bonus features.
+How it is built and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Not there yet: the demo video and the bonus features.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 connected with a test token and listed the 13 tools, and its command-line mode
@@ -86,7 +88,7 @@ curl -s http://localhost:8000/api/profile -H "Authorization: Bearer twg_..."
 A person can also sign up (`POST /api/auth/signup` with `email`, `password` and
 the same profile fields) and create a long-lived token with `POST /api/tokens`.
 
-## HTTP API so far
+## HTTP API
 
 | Method and path | What it does | Token needed |
 |---|---|---|
@@ -409,7 +411,9 @@ source .venv/Scripts/activate
 python -m pytest -q
 ```
 
-The tests run against a real PostgreSQL (the embedded one), not a mock.
+The tests run against a real PostgreSQL (the embedded one), not a mock. They
+need no OpenAI key: Genie is tested with a scripted model. The same command
+runs on every push and pull request (`.github/workflows/tests.yml`).
 
 ## Layout
 

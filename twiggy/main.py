@@ -93,7 +93,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.include_router(router)
     app.include_router(commerce_router)
     app.include_router(genie_router)
-    # Before the commerce routes, so "/api/orders/{id}/events" is not read as an order id.
+    # "/api/orders/{id}/events" has one more path segment than "/api/orders/{id}",
+    # so the two never match the same request, whatever the order here.
     app.include_router(web_router)
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.state.genie_model = None   # built from the settings on first use; tests set their own
