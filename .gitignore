@@ -1,0 +1,27 @@
+# Cana workspace artifacts (agent plans, local state)
+.cocreate/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+
+# Web front end (added in a later phase)
+node_modules/
+dist/
+coverage/
+
+# Local embedded database
+.data/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db

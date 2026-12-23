@@ -1,0 +1,109 @@
+"""The web application. Run with:  uvicorn twiggy.main:app"""
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .config import Settings, load_settings
+from .db import Database, migrate, open_database
+from .errors import ApiError
+from .ratelimit import RateLimiter
+from .routes import router
+from .seed import seed_catalogue
+
+_HTTP_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
+
+
+class SecurityHeaders:
+    """Adds a few safe-by-default response headers. Plain ASGI, so it does not
+    buffer streamed responses."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        is_api = scope["path"].startswith("/api/")
+
+        async def send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                headers = MutableHeaders(scope=message)
+                headers.setdefault("X-Content-Type-Options", "nosniff")
+                headers.setdefault("X-Frame-Options", "DENY")
+                headers.setdefault("Referrer-Policy", "no-referrer")
+                if is_api:  # these responses can carry tokens
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+def prepare_database(settings: Settings) -> Database:
+    """Open the database, bring its tables up to date and load the dataset."""
+    db = open_database(settings)
+    migrate(db)
+    seed_catalogue(db, settings.data_dir)
+    return db
+
+
+def create_app(settings: Settings | None = None, db: Database | None = None) -> FastAPI:
+    """Pass `db` to reuse an already prepared database (tests do). Otherwise the
+    app opens, migrates and seeds its own on start-up and closes it on shutdown."""
+    settings = settings or load_settings()
+    owns_db = db is None
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if owns_db:
+            app.state.db = await run_in_threadpool(prepare_database, settings)
+        try:
+            yield
+        finally:
+            if owns_db:
+                app.state.db.close()
+
+    app = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.limiter = RateLimiter()
+    if db is not None:
+        app.state.db = db
+    app.add_middleware(SecurityHeaders)
+    app.include_router(router)
+
+    @app.exception_handler(ApiError)
+    async def api_error(request: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse(exc.to_body(), status_code=exc.status, headers=exc.headers)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = _HTTP_CODES.get(exc.status_code, "HTTP_ERROR")
+        return JSONResponse({"error": {"code": code, "message": str(exc.detail)}},
+                            status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": "INVALID_REQUEST", "message": "The request is not valid."}},
+            status_code=400)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        # The details go to the server log, never to the caller.
+        return JSONResponse(
+            {"error": {"code": "INTERNAL_ERROR", "message": "Something went wrong on our side."}},
+            status_code=500)
+
+    return app
+
+
+app = create_app()

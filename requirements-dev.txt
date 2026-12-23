@@ -1,0 +1,8 @@
+# Development and test dependencies. Not installed on the host.
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0
+hypothesis==6.177.3
+# A real PostgreSQL that installs as a Python package: used for local
+# development and tests when DATABASE_URL is empty.
+pixeltable-pgserver==0.7.2
