@@ -1,0 +1,11 @@
+[project]
+name = "twiggy-genie"
+version = "0.1.0"
+description = "AI food ordering over MCP: Twiggy commerce backend, MCP server and Genie chat agent, with safety checks in code."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
