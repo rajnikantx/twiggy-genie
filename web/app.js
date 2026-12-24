@@ -189,8 +189,12 @@ async function send(raw) {
     let final = null;
     let streamed = "";
     await streamChat({ message: text, conversation_id: conversationId }, (name, data) => {
-      if (name === "tool_call") addStep(reply.bubble, data);
-      else if (name === "tool_result") finishStep(reply.bubble, data);
+      if (name === "tool_call") {
+        addStep(reply.bubble, data);
+        if (reply.bubble.classList.contains("pending")) {
+          reply.body.textContent = (TOOL_LABELS[data.tool] || "Working") + "…";
+        }
+      } else if (name === "tool_result") finishStep(reply.bubble, data);
       else if (name === "token" && data.text) {
         streamed += data.text;
         reply.bubble.classList.remove("pending");

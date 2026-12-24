@@ -519,6 +519,35 @@ def test_streaming_chat_emits_token_events_when_model_streams(db):
     assert events[-2][0] == "message" and events[-1][0] == "done"
 
 
+def test_streaming_never_emits_discarded_draft_tokens_from_retries(db):
+    class StreamingScript(Script):
+        async def stream_complete(self, messages, tools, on_token):
+            reply = await self.complete(messages, tools)
+            for word in reply.text.split(" "):
+                if word:
+                    await on_token(word + " ")
+            return reply
+
+    app = create_app(make_settings(), db=db)
+    # Turn 1: model looks, then offers instead of adding (draft discarded by Twiggy check).
+    # Turn 2: model says nothing fits — ONLY the final accepted reply should emit token events.
+    app.state.genie_model = StreamingScript(
+        calls(("search_restaurants", {"query": "spicy"})),
+        say("Shall I add Mysore Masala Dosa?"),
+        say("No spicy dish fits right now."),
+    )
+    with TestClient(app) as client:
+        headers = bearer(client.post("/api/eval/token", json={"city": "Bengaluru"}).json()["token"])
+        response = client.post("/api/chat", headers=headers,
+                               json={"message": "something spicy", "stream": True})
+    assert response.status_code == 200
+    events = [(block.split("\n")[0][7:], json.loads(block.split("\n")[1][6:]))
+              for block in response.text.strip().split("\n\n")]
+    emitted = "".join(data["text"] for name, data in events if name == "token").strip()
+    assert emitted == "No spicy dish fits right now."
+    assert "Shall I add" not in emitted
+
+
 def test_ordering_the_usual_uses_order_history_and_previews_it(genie, db):
     chat = genie(
         calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
