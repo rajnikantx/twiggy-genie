@@ -1,7 +1,9 @@
-// Voice: record speech via the browser microphone and transcribe on the server
-// (OpenAI audio transcription — English, Hindi & Hinglish, no extra API key),
-// falling back automatically to browser SpeechRecognition if server transcription
-// is not configured. Also supports reading Genie's replies aloud.
+// Voice: Claude-style real-time dictation with live rolling self-correction.
+// Records microphone audio via MediaRecorder, displays real audio-reactive bars,
+// and streams cumulative audio snapshots to POST /api/voice/transcribe every ~1.4s
+// so words appear live in the input box and self-correct with full sentence context
+// (English, Hindi & Hinglish — reusing the server's existing OPENAI_API_KEY).
+// Falls back automatically to browser SpeechRecognition if server voice is not set up.
 import { $ } from "./dom.js";
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -9,12 +11,13 @@ const HasRecorder = Boolean(navigator.mediaDevices?.getUserMedia && window.Media
 const SPEAK_KEY = "twiggy.speak";
 const DEFAULT_PLACEHOLDER = "Something spicy under ₹300, no peanuts";
 const MAX_RECORD_MS = 45000;
+const LIVE_INTERVAL_MS = 1400;
 const PROBLEMS = {
   "not-allowed": "Microphone access was blocked. Allow microphone permission in your browser.",
   "service-not-allowed": "Microphone access was blocked. Allow microphone permission in your browser.",
   "no-speech": "I didn't hear anything. Tap the microphone and speak clearly.",
   "audio-capture": "No microphone was found on this device.",
-  "network": "Browser voice recognition failed. Trying server voice or please type instead.",
+  "network": "Browser voice recognition failed. Please try again or type instead.",
 };
 
 let recognizer = null;
@@ -25,11 +28,16 @@ let rafId = null;
 let listening = false;
 let transcribing = false;
 let cancelled = false;
+let sendAfterStop = false;
 let timerId = null;
+let liveId = null;
 let maxStopId = null;
+let previewController = null;
+let previewInFlight = false;
 let startedAt = 0;
 let serverVoiceAvailable = true;
 let speakOn = localStorage.getItem(SPEAK_KEY) === "on";
+let sendCallback = () => {};
 
 function formatElapsed(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -46,6 +54,20 @@ function pickAudioMime() {
   return "";
 }
 
+function fitRows(input) {
+  if (!input) return;
+  const lines = input.value.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 64)), 0);
+  input.rows = Math.min(4, Math.max(1, lines));
+}
+
+function joinDraft(prefix, spoken) {
+  const a = prefix.trim();
+  const b = spoken.trim();
+  if (!a) return b;
+  if (!b) return a;
+  return `${a} ${b}`;
+}
+
 function releaseMedia() {
   if (rafId) cancelAnimationFrame(rafId);
   rafId = null;
@@ -59,7 +81,23 @@ function releaseMedia() {
   }
 }
 
+export function isListening() {
+  return listening;
+}
+
+export function finishVoiceAndSend() {
+  if (!listening) return false;
+  sendAfterStop = true;
+  if (recorder && recorder.state === "recording") {
+    recorder.stop();
+  } else if (recognizer) {
+    recognizer.stop();
+  }
+  return true;
+}
+
 export function initVoice({ onText }) {
+  sendCallback = onText;
   const mic = $("#mic");
   const status = $("#voice-status");
   const speakButton = $("#speak");
@@ -69,6 +107,8 @@ export function initVoice({ onText }) {
   const cancelButton = $("#voice-cancel");
   const input = $("#msg");
 
+  let baseDraft = "";
+
   function setLevel(level) {
     if (!wave) return;
     for (let i = 0; i <= 4; i++) wave.classList.toggle(`level-${i}`, i === level);
@@ -76,9 +116,16 @@ export function initVoice({ onText }) {
 
   function stopTimers() {
     clearInterval(timerId);
+    clearInterval(liveId);
     clearTimeout(maxStopId);
     timerId = null;
+    liveId = null;
     maxStopId = null;
+    if (previewController) {
+      previewController.abort();
+      previewController = null;
+    }
+    previewInFlight = false;
     setLevel(0);
   }
 
@@ -96,8 +143,8 @@ export function initVoice({ onText }) {
     listening = value;
     mic.setAttribute("aria-pressed", String(value));
     mic.classList.toggle("listening", value);
-    mic.setAttribute("aria-label", value ? "Stop and send voice input" : "Speak your order");
-    mic.title = value ? "Stop and send" : "Voice input (English / Hindi / Hinglish)";
+    mic.setAttribute("aria-label", value ? "Stop voice input" : "Speak your order");
+    mic.title = value ? "Stop dictation (or press Send to send immediately)" : "Voice input (English / Hindi / Hinglish)";
     const micIcon = $(".mic-icon", mic);
     const stopIcon = $(".mic-stop", mic);
     if (micIcon) micIcon.hidden = value;
@@ -110,7 +157,26 @@ export function initVoice({ onText }) {
     if (!value) stopTimers();
   }
 
-  function startMeter(stream) {
+  async function requestTranscription(blob, mime, signal) {
+    const response = await fetch("/api/voice/transcribe", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": mime || blob.type || "audio/webm" },
+      body: blob,
+      signal,
+    });
+    let body = null;
+    try { body = await response.json(); } catch { /* not JSON */ }
+    if (!response.ok) {
+      const error = new Error(body?.error?.message || "Could not transcribe voice.");
+      error.status = response.status;
+      error.code = body?.error?.code;
+      throw error;
+    }
+    return String(body?.text || "").trim();
+  }
+
+  function startMeter(stream, onVoiceEnergy) {
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor || !wave) return;
     try {
@@ -130,6 +196,7 @@ export function initVoice({ onText }) {
         }
         const rms = Math.sqrt(sum / samples.length);
         const level = rms > 0.14 ? 4 : rms > 0.08 ? 3 : rms > 0.04 ? 2 : rms > 0.015 ? 1 : 0;
+        if (level >= 1 && onVoiceEnergy) onVoiceEnergy();
         setLevel(level);
         rafId = requestAnimationFrame(tick);
       };
@@ -137,40 +204,43 @@ export function initVoice({ onText }) {
     } catch { /* meter is decorative; recording still works */ }
   }
 
-  async function uploadAudio(blob, mime) {
+  async function finalizeAudio(blob, mime, shouldSend, lastSpoken) {
     transcribing = true;
     mic.disabled = true;
-    status.textContent = "Transcribing your voice…";
+    status.textContent = "Finalizing transcription…";
     try {
-      const response = await fetch("/api/voice/transcribe", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": mime || blob.type || "audio/webm" },
-        body: blob,
-      });
-      let body = null;
-      try { body = await response.json(); } catch { /* not JSON */ }
-      if (!response.ok) {
-        if (response.status === 503 && body?.error?.code === "VOICE_NOT_CONFIGURED") {
-          serverVoiceAvailable = false;
-          status.textContent = Recognition
-            ? "Switched to browser voice. Tap the mic again to speak."
-            : "Voice transcription needs OPENAI_API_KEY configured on the server.";
-          return;
-        }
-        status.textContent = body?.error?.message || "Could not transcribe voice. Please try again.";
-        return;
-      }
-      const text = String(body?.text || "").trim();
-      if (!text) {
+      const text = await requestTranscription(blob, mime);
+      const combined = joinDraft(baseDraft, text || lastSpoken).slice(0, 1000);
+      if (!combined) {
         status.textContent = "I didn't catch any words. Speak closer to your mic and try again.";
         return;
       }
-      status.textContent = "";
-      input.value = text.slice(0, 1000);
-      onText(input.value);
-    } catch {
-      status.textContent = "Could not reach the server to transcribe voice. Please try again.";
+      input.value = combined;
+      fitRows(input);
+      if (shouldSend) {
+        status.textContent = "";
+        sendCallback(combined);
+      } else {
+        status.textContent = "Done — edit if needed, or press Send.";
+        input.focus();
+        input.setSelectionRange(combined.length, combined.length);
+      }
+    } catch (error) {
+      if (error.status === 503 && error.code === "VOICE_NOT_CONFIGURED") {
+        serverVoiceAvailable = false;
+        status.textContent = Recognition
+          ? "Switched to browser voice. Tap the mic again to speak."
+          : "Voice transcription needs OPENAI_API_KEY configured on the server.";
+        return;
+      }
+      const fallback = joinDraft(baseDraft, lastSpoken).slice(0, 1000);
+      if (fallback) {
+        input.value = fallback;
+        fitRows(input);
+        status.textContent = "Stopped — review your text or press Send.";
+      } else {
+        status.textContent = error.message || "Could not transcribe voice. Please try again.";
+      }
     } finally {
       transcribing = false;
       mic.disabled = false;
@@ -179,6 +249,8 @@ export function initVoice({ onText }) {
 
   async function startRecorder() {
     cancelled = false;
+    sendAfterStop = false;
+    baseDraft = input.value.trim();
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
@@ -195,6 +267,9 @@ export function initVoice({ onText }) {
 
     const mime = pickAudioMime();
     const chunks = [];
+    let speechDetected = false;
+    let lastChunkCount = 0;
+    let lastSpoken = "";
     try {
       recorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
     } catch {
@@ -207,26 +282,60 @@ export function initVoice({ onText }) {
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) chunks.push(event.data);
     };
+
     recorder.onstop = async () => {
       const wasCancelled = cancelled;
+      const shouldSend = sendAfterStop;
       cancelled = false;
+      sendAfterStop = false;
       const actualMime = recorder?.mimeType || mime || "audio/webm";
       recorder = null;
       releaseMedia();
       setListening(false, "");
-      if (wasCancelled) return;
-      const blob = new Blob(chunks, { type: actualMime });
-      if (blob.size < 100) {
-        status.textContent = "Recording was too short. Tap the mic, speak, then tap Stop.";
+      if (wasCancelled) {
+        input.value = baseDraft;
+        fitRows(input);
         return;
       }
-      await uploadAudio(blob, actualMime);
+      const blob = new Blob(chunks, { type: actualMime });
+      if (blob.size < 100) {
+        status.textContent = "Recording was too short. Tap the mic, speak, then tap Stop or Send.";
+        return;
+      }
+      await finalizeAudio(blob, actualMime, shouldSend, lastSpoken);
     };
 
-    setListening(true, "Listening (English / Hindi / Hinglish)… tap the red Stop button when done.");
+    setListening(true, "Listening live… words update & self-correct as you speak. Tap Stop to edit or Send to send.");
     startTimers(() => { if (recorder && recorder.state === "recording") recorder.stop(); });
-    startMeter(mediaStream);
-    recorder.start(250);
+    startMeter(mediaStream, () => { speechDetected = true; });
+    recorder.start(350);
+
+    // Real-time rolling snapshots: send cumulative audio so earlier words self-correct with context.
+    liveId = setInterval(async () => {
+      if (!listening || previewInFlight || !speechDetected || chunks.length <= lastChunkCount) return;
+      const actualMime = recorder?.mimeType || mime || "audio/webm";
+      const snapshot = new Blob(chunks, { type: actualMime });
+      if (snapshot.size < 1200) return;
+      lastChunkCount = chunks.length;
+      speechDetected = false;
+      previewInFlight = true;
+      previewController = new AbortController();
+      try {
+        const text = await requestTranscription(snapshot, actualMime, previewController.signal);
+        if (listening && text) {
+          lastSpoken = text;
+          input.value = joinDraft(baseDraft, text).slice(0, 1000);
+          fitRows(input);
+        }
+      } catch (error) {
+        if (error.status === 503 && error.code === "VOICE_NOT_CONFIGURED") {
+          serverVoiceAvailable = false;
+        }
+      } finally {
+        previewInFlight = false;
+        previewController = null;
+      }
+    }, LIVE_INTERVAL_MS);
   }
 
   function startBrowserSpeech() {
@@ -234,12 +343,14 @@ export function initVoice({ onText }) {
     let latestText = "";
     let problem = "";
     cancelled = false;
+    sendAfterStop = false;
+    baseDraft = input.value.trim();
     recognizer = new Recognition();
     recognizer.lang = "hi-IN";
     recognizer.continuous = true;
     recognizer.interimResults = true;
     recognizer.maxAlternatives = 1;
-    setListening(true, "Listening… speak, then tap the red Stop button to send.");
+    setListening(true, "Listening live… tap Stop to edit or Send to send.");
     startTimers(() => { if (listening && recognizer) recognizer.stop(); });
     recognizer.onresult = (event) => {
       let interim = "";
@@ -248,8 +359,9 @@ export function initVoice({ onText }) {
         if (event.results[i].isFinal) finalText += chunk + " ";
         else interim += chunk;
       }
-      latestText = (finalText + interim).trim().slice(0, 1000);
-      input.value = latestText;
+      latestText = (finalText + interim).trim();
+      input.value = joinDraft(baseDraft, latestText).slice(0, 1000);
+      fitRows(input);
       setLevel(3);
     };
     recognizer.onerror = (event) => {
@@ -257,12 +369,26 @@ export function initVoice({ onText }) {
       problem = PROBLEMS[event.error] || "Voice didn't work this time. Please type instead.";
     };
     recognizer.onend = () => {
-      const text = (latestText || input.value).trim();
       const wasCancelled = cancelled;
+      const shouldSend = sendAfterStop;
       cancelled = false;
+      sendAfterStop = false;
       recognizer = null;
-      setListening(false, wasCancelled ? "" : (text ? "" : problem));
-      if (!wasCancelled && text) onText(text);
+      const combined = joinDraft(baseDraft, latestText).slice(0, 1000);
+      setListening(false, wasCancelled ? "" : (combined ? "" : problem));
+      if (wasCancelled) {
+        input.value = baseDraft;
+        fitRows(input);
+        return;
+      }
+      if (!combined) return;
+      input.value = combined;
+      fitRows(input);
+      if (shouldSend) sendCallback(combined);
+      else {
+        status.textContent = "Done — edit if needed, or press Send.";
+        input.focus();
+      }
     };
     try {
       recognizer.start();
@@ -275,7 +401,7 @@ export function initVoice({ onText }) {
   function cancel() {
     if (!listening) return;
     cancelled = true;
-    input.value = "";
+    sendAfterStop = false;
     if (recorder && recorder.state === "recording") {
       try { recorder.stop(); } catch { releaseMedia(); setListening(false, ""); }
     } else if (recognizer) {
@@ -287,7 +413,8 @@ export function initVoice({ onText }) {
     }
   }
 
-  function stopAndSend() {
+  function stopForReview() {
+    sendAfterStop = false;
     if (recorder && recorder.state === "recording") {
       recorder.stop();
     } else if (recognizer) {
@@ -299,7 +426,7 @@ export function initVoice({ onText }) {
     mic.hidden = false;
     mic.addEventListener("click", () => {
       if (transcribing) return;
-      if (listening) { stopAndSend(); return; }
+      if (listening) { stopForReview(); return; }
       if (HasRecorder && serverVoiceAvailable) startRecorder();
       else if (Recognition) startBrowserSpeech();
     });
@@ -346,6 +473,7 @@ export function stopSpeaking() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   if (listening) {
     cancelled = true;
+    sendAfterStop = false;
     if (recorder && recorder.state === "recording") {
       try { recorder.stop(); } catch { releaseMedia(); }
     } else if (recognizer) {

@@ -2,7 +2,7 @@
 import { $, el, api, streamChat, rupees } from "./dom.js";
 import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
-import { initVoice, speak, stopSpeaking } from "./voice.js";
+import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
 import { initGroup, startGroup, stopGroup } from "./group.js";
 
 const TOOL_LABELS = {
@@ -228,9 +228,15 @@ async function send(raw) {
 
 $("#composer").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (isListening()) {
+    finishVoiceAndSend();
+    return;
+  }
   const box = $("#msg");
   const text = box.value;
   box.value = "";
+  box.rows = 1;
+  setVoiceStatus("");
   send(text);
 });
 $("#msg").addEventListener("keydown", (event) => {
@@ -449,7 +455,7 @@ initPanels({
   onTrack: () => { setPanel("chat"); setSideTab("cart"); },
 });
 initHistory({ open: openChat, removed: newChat });
-initVoice({ onText: (text) => { $("#msg").value = ""; send(text); } });
+initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });
 initGroup({
   note,
   placed: (order) => { setPanel("chat"); setSideTab("cart"); trackOrder(order); },

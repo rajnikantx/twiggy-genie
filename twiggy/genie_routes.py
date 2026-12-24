@@ -42,10 +42,11 @@ _AUDIO_EXTS = {
     "audio/mpeg": "mp3", "audio/mp3": "mp3",
 }
 _VOICE_PROMPT = (
-    "Food delivery order in English, Hinglish, or Hindi. Transcribe spoken English or "
-    "Hinglish in clear Roman script (English/Hinglish), and pure Hindi in Hindi or Hinglish. "
-    "Common words: biryani, paneer, dosa, masala, spicy, teekha, meetha, veg, non-veg, jain, "
-    "rupees, ke andar, bina moongfali, peanut, dairy, gluten, haan, nahi, order kar do."
+    "Live voice dictation for a food delivery app in English, Hinglish, or Hindi. "
+    "Output clean, accurate, properly punctuated text in the speaker's language "
+    "(English, Romanized Hinglish, or Devanagari Hindi) without filler sounds. "
+    "Common terms: biryani, paneer, dosa, idli, masala, spicy, teekha, meetha, veg, non-veg, "
+    "jain, rupees, ₹, ke andar, bina moongfali, peanut, dairy, gluten, haan, nahi, order kar do."
 )
 
 
@@ -314,7 +315,7 @@ async def transcribe_voice(request: Request, caller: Caller = Depends(current_us
     Supports English, Hindi, and Hinglish seamlessly across every browser.
     """
     state = request.app.state
-    state.limiter.check(f"voice:{caller.id}", limit=20, window_seconds=60)
+    state.limiter.check(f"voice:{caller.id}", limit=60, window_seconds=60)
     transcriber = getattr(state, "voice_transcriber", None)
     api_key = state.settings.openai_api_key
     if transcriber is None and not api_key:
