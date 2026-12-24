@@ -112,8 +112,8 @@ def test_an_order_is_previewed_first_and_placed_only_after_a_yes(genie, db):
 
 
 def test_the_model_is_never_offered_the_ordering_tools(genie):
-    chat = genie(calls(("search_restaurants", {"query": "dosa"})), say("Here are some dosas."))
-    chat.send("show me dosa places")
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa."))
+    chat.send("order me a dosa")
     offered = set(chat.script.seen[0]["tools"])
     assert "place_order" not in offered and "preview_order" not in offered
     assert {"search_restaurants", "get_menu", "add_to_cart", "checkout"} <= offered
@@ -572,6 +572,18 @@ def test_different_restaurant_cart_asks_before_replacing_without_forced_retry(ge
     assert reply["kind"] == "message" and "replace" in reply["reply"].lower()
     # 2 model calls on turn 1 + 3 model calls on turn 2 (search, add -> CART_HAS_OTHER_RESTAURANT, ask) — no extra nudge!
     assert len(chat.script.seen) == 5
+
+
+def test_information_only_query_hides_cart_mutation_tools_in_code(genie, db):
+    chat = genie(
+        calls(("search_restaurants", {"query": "spicy", "max_price": 200})),
+        say("Spicy options under ₹200:\n1. Chicken Kathi Roll — ₹180\nWant me to add any of these?"),
+    )
+    reply = chat.send("If you have anything spicy to eat, please let me know under 200 rupees.")
+    assert reply["kind"] == "message" and "Chicken Kathi Roll" in reply["reply"]
+    offered_tools = set(chat.script.seen[0]["tools"])
+    assert {"search_restaurants", "get_menu", "view_cart"} <= offered_tools
+    assert offered_tools.isdisjoint({"add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart", "checkout"})
 
 
 def test_ordering_the_usual_uses_order_history_and_previews_it(genie, db):

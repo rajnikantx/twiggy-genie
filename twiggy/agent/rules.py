@@ -296,14 +296,17 @@ _OFFER = re.compile(r"\b(i can add|i could add|want me to add|shall i add|should
                     r"let me know if)\b")
 _QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|tell)\b")
 _POLITE_ORDER = re.compile(
-    r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?(?:order|add|get|bring|place|swap|change|replace)\b")
+    r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?"
+    r"(?:order|add|get|bring|place|swap|change|replace|remove|clear|empty|make|update|increase|decrease|double)\b")
 _BROWSE = re.compile(
     r"\b(?:list|show|browse|display|see|name)\b"
+    r"|\b(?:let me know|tell me|check if|see if|find out|just asking|just checking|wondering if|know if|know what)\b"
+    r"|\b(?:do you have|if you have|you have|is there|are there|got any|any options)\b"
     r"|\b(?:all(?: the)?|open|available)\s+(?:restaurants?|menus?|dishes|options)\b"
     r"|\b(?:dikhao|dikha|batao|bata do|list karo)\b"
     r"|दिखाओ|बताओ|लिस्ट")
 _ADD_ACTION = re.compile(
-    r"\b(?:order|add|get me|buy|bring|mangwa\w*|bhej\w*)\b|ऑर्डर|मंगवा")
+    r"\b(?:order|add|get me|buy|bring|place|swap|replace|remove|mangwa\w*|bhej\w*)\b|ऑर्डर|मंगवा")
 
 
 _CLAIM = re.compile(r"\b(added|updated|removed|swapped|replaced|is now \d|"
@@ -378,7 +381,10 @@ _IDEAS = re.compile(r"\b(suggest\w*|recommend\w*|ideas?|options?|what should i (
 
 def asks_for_ideas(text: str) -> bool:
     """ "Suggest something", "any ideas?": the user wants a few options, not a cart yet."""
-    return bool(_IDEAS.search(text.lower()))
+    lowered = text.lower().replace("’", "'")
+    if _ADD_ACTION.search(lowered):
+        return False
+    return bool(_IDEAS.search(lowered))
 
 
 def is_open_request(text: str, dish_words: frozenset[str] = frozenset()) -> bool:

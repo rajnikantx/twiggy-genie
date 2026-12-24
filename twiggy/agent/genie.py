@@ -90,13 +90,19 @@ def _order_text(order: dict) -> str:
             "Ask me to track it any time.")
 
 
-def _build_messages(history: list[dict], text: str, limits: rules.Constraints) -> list[dict]:
+def _build_messages(history: list[dict], text: str, limits: rules.Constraints, *,
+                    info_only: bool = False) -> list[dict]:
     system = SYSTEM_PROMPT
     stated = [f"total at most ₹{limits.max_total}" if limits.max_total else "",
               f"delivered within {limits.max_eta_minutes} minutes" if limits.max_eta_minutes else "",
               "avoid " + ", ".join(limits.avoid_allergens) if limits.avoid_allergens else ""]
     if any(stated):
         system += "\nLimits the user has stated in this chat: " + "; ".join(s for s in stated if s) + "."
+    if info_only:
+        system += ("\nMode for this turn: INFORMATION ONLY. The user is only asking to know "
+                   "what is available — cart tools are disabled. Answer in a clean, numbered "
+                   "line-by-line list (up to 5 options unless they asked for all) and end with "
+                   "\"Want me to add any of these?\" if options exist.")
     return [{"role": "system", "content": system},
             *history[-HISTORY_MESSAGES:], {"role": "user", "content": text}]
 
@@ -289,9 +295,14 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             return await _preview_cart(turn, state, limits)
 
     # --- 4. the model works the tools -----------------------------------------
-    schemas = await tools.schemas(MODEL_TOOLS) + [CHECKOUT, OUT_OF_SCOPE]
+    info_only = rules.is_question(text) or rules.asks_for_ideas(text)
+    if info_only:
+        read_only_tools = tuple(name for name in MODEL_TOOLS if name not in CART_TOOLS)
+        schemas = await tools.schemas(read_only_tools) + [OUT_OF_SCOPE]
+    else:
+        schemas = await tools.schemas(MODEL_TOOLS) + [CHECKOUT, OUT_OF_SCOPE]
     allowed = {schema["function"]["name"] for schema in schemas}
-    messages = _build_messages(history, text, limits)
+    messages = _build_messages(history, text, limits, info_only=info_only)
     result = TurnResult(reply="", kind="message", state=state, trace=turn.trace)
     loop = _LoopState()
     reply_text = ""
