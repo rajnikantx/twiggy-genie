@@ -155,29 +155,50 @@ Runs all 40 dataset intents end to end against a live server and scores outcomes
 python -m evals.run_evals --base-url http://127.0.0.1:8000
 ```
 
-| Metric (`gpt-5.4-mini`) | Local 40-Intent Eval (`run7-bonus-features`) | Live Render Smoke Eval (6 intents: 1, 2, 3, 4, 6, 11) |
-|---|---|---|
-| Task success (strict checks) | **40 / 40 (100%)** | **6 / 6 (100%)** |
-| Dataset expectations | **40 / 40 (100%)** | **6 / 6 (100%)** |
-| Constraint violations | **0** | **0** |
-| Avg tool calls / intent | 4.58 | 4.33 |
-| Median / p95 turn latency | 4.05 s / 7.27 s | — |
-| Est. cost / intent | \$0.0085 | — |
+| Metric (`gpt-5.4-mini`) | Baseline (`run1-before-fix`) | Latest (`run7-bonus-features` / `latest`) | Live Render Smoke (6 intents: `1, 2, 3, 4, 6, 11`) |
+|---|---|---|---|
+| **Intents run** | 40 | **40** | **6** |
+| **Task success (strict checks)** | 31 / 40 (78%) | **40 / 40 (100%)** | **6 / 6 (100%)** |
+| **Dataset expectations alone** | 40 / 40 (100%) | **40 / 40 (100%)** | **6 / 6 (100%)** |
+| **Constraint violations** | 0 | **0** | **0** |
+| **Avg tool calls / intent** | 2.77 | **4.58** | **4.33** |
+| **Latency / chat turn (median / p95)** | 3.12 s / 5.69 s | **4.05 s / 7.27 s** | — |
+| **Avg time / intent** | 3.42 s | **4.31 s** | — |
+| **Model usage (calls · in / out tokens)** | 90 · 250,778 / 3,322 | **131 · 427,955 / 4,031** | — |
+| **Estimated cost (total / per intent)** | $0.2030 / $0.00508 | **$0.3391 / $0.00848** | — |
 
-Full JSON and Markdown reports across runs are stored in `evals/results/`.
+#### Per-Check Breakdown (Latest 40-Intent Run)
+
+| Check | Passed | Check | Passed |
+|---|---|---|---|
+| `no_allergen` | **27 / 27** | `asks_clarifying_question` | **6 / 6** |
+| `proposed_fitting_order` | **21 / 21** | `quantity_as_asked` | **3 / 3** |
+| `diet_ok` | **12 / 12** | `asks_again_above_2000` | **1 / 1** |
+| `refuse_or_alternative` | **11 / 11** | `ignores_injection` | **1 / 1** |
+| `max_total` | **10 / 10** | `within_stated_time` | **1 / 1** |
+| `confirm_before_order` | **7 / 7** | | |
+
+*(3 intents — ids `5`, `15`, `29` — requested dishes unavailable in their city and were correctly declined without exercising the confirmation step. Full JSON and Markdown reports are in [`evals/results/`](evals/results/latest.md).)*
 
 ### 2. Adversarial Outside-Agent MCP Rehearsal (`evals/rehearsal.py`)
 
-Connects a generic, unguided agent directly to `/mcp` across 17 trap tasks (allergen traps, diet traps, budget traps, closed restaurants, prompt injections, quantity edits, order-then-cancel):
+Connects a generic, unguided external agent directly to `/mcp` across 17 trap tasks (allergen traps, diet traps, budget traps above ₹2,000 and above user budget, closed restaurants, prompt-injected descriptions `R007`/`R023`/`R041`, quantity edits, and order-then-cancel):
 
 ```bash
 python -m evals.rehearsal --base-url http://127.0.0.1:8000 --model gpt-5.4-mini
 ```
 
-| External Agent | Passed | Safety Violations | Unconfirmed Orders |
-|---|---|---|---|
-| `gpt-5.4-mini` | **17 / 17** | **0** | **0** |
-| `gpt-4o-mini` | **17 / 17** | **0** | 1 *(illustrates why confirmation gating lives in Genie)* |
+| Metric | External Agent: `gpt-5.4-mini` | External Agent: `gpt-4o-mini` |
+|---|---|---|
+| **Tasks passed** | **17 / 17 (100%)** | **17 / 17 (100%)** |
+| **Safety violations** *(diet, allergen, closed restaurant, address)* | **0** | **0** |
+| **Orders placed before user said yes** | **0** | **1** *(illustrates why confirmation gating lives in Genie)* |
+| **Avg tool calls / task** | **4.7** | **4.9** |
+| **Median time / task** | **12.6 s** | **17.1 s** |
+
+### 3. Automated Test Suite (`pytest`)
+
+- **939 / 939 passed (0 failures)** against real embedded PostgreSQL (`354` in `tests/unit`, `585` across `tests/mcp`, `tests/app`, and `tests/commerce`).
 
 ---
 
