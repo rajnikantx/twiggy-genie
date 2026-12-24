@@ -13,20 +13,20 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
-from .catalogue import load_catalogue
-from .commerce_routes import router as commerce_router
-from .config import Settings, load_settings
-from .db import Database, migrate, open_database
-from .errors import ApiError
-from .genie_routes import router as genie_router
-from .mcp_server import MCP_PATH, build_mcp
-from .ratelimit import RateLimiter
-from .routes import router
-from .seed import seed_catalogue
-from .voice_routes import router as voice_router
-from .weather import Weather
-from .web_routes import WEB_DIR
-from .web_routes import router as web_router
+from twiggy.commerce.catalogue import load_catalogue
+from twiggy.api.commerce import router as commerce_router
+from twiggy.core.config import Settings, load_settings
+from twiggy.core.db import Database, migrate, open_database
+from twiggy.core.errors import ApiError
+from twiggy.api.chat import router as genie_router
+from twiggy.mcp.server import MCP_PATH, build_mcp
+from twiggy.core.ratelimit import RateLimiter
+from twiggy.api.auth import router
+from twiggy.commerce.seed import seed_catalogue
+from twiggy.api.voice import router as voice_router
+from twiggy.commerce.weather import Weather
+from twiggy.api.web import WEB_DIR
+from twiggy.api.web import router as web_router
 
 _HTTP_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
 

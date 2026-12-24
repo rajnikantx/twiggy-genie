@@ -32,22 +32,22 @@ every entry point. Genie is just another client of the same MCP tools.
                            Postgres   (+ the read-only catalogue held in memory)
 ```
 
-| Layer | Files | Job |
+| Layer | Package / Files | Job |
 |---|---|---|
-| Commerce core | `guardrails.py`, `catalogue.py`, `geo.py`, `carts.py`, `orders.py`, `groups.py`, `suggestions.py`, `weather.py`, `simulator.py`, `sanitize.py` | Every rule. Functions take a database connection, the catalogue and a user id |
-| Accounts | `accounts.py`, `security.py`, `profile_rules.py`, `ratelimit.py` | Users, profiles, tokens, rate limits |
-| HTTP | `routes.py`, `commerce_routes.py`, `voice_routes.py`, `web_routes.py`, `web.py` | Thin wrappers over the core + voice transcription + SSE helpers |
-| MCP | `mcp_server.py`, `mcp_schemas.py` | Thin wrappers over the core, as typed tools |
-| Genie | `genie.py`, `genie_prompt.py`, `genie_rules.py`, `genie_llm.py`, `genie_routes.py` | The chat agent, prompt/copy, code-side rules, and chat SSE routes |
+| Core | `twiggy/core/` (`config.py`, `db.py`, `errors.py`, `ratelimit.py`, `security.py`, `migrations/`) | Config, Postgres pool & embedded DB, structured errors, rate limiting, scrypt/SHA-256 auth |
+| Commerce | `twiggy/commerce/` (`accounts.py`, `profile_rules.py`, `guardrails.py`, `sanitize.py`, `catalogue.py`, `seed.py`, `geo.py`, `carts.py`, `orders.py`, `groups.py`, `simulator.py`, `suggestions.py`, `weather.py`) | Domain logic and every safety rule. Functions take a database connection, the catalogue and a user id |
+| MCP | `twiggy/mcp/` (`server.py`, `schemas.py`) | Thin typed wrappers over the commerce core exposed at `/mcp` |
+| Agent | `twiggy/agent/` (`genie.py`, `prompts.py`, `rules.py`, `llm.py`) | Genie chat loop, prompts/copy, deterministic EN/Hinglish/Hindi rules, and OpenAI streaming client |
+| API | `twiggy/api/` (`deps.py`, `auth.py`, `commerce.py`, `chat.py`, `voice.py`, `web.py`) | Thin FastAPI routers for auth, commerce, chat SSE, voice transcription, and the web page |
 | Page | `web/` (`index.html`, `app.css`, `app.js`, `chat_render.js`, `panels.js`, `history.js`, `voice.js`, `group.js`, `dom.js`) | Plain HTML, CSS and ES modules; no build step |
 
-`main.py` assembles the app: routers, static files, the `/mcp` routes, a
+`twiggy/main.py` assembles the app: routers, static files, the `/mcp` routes, a
 security-headers middleware, and a start-up step that runs migrations, seeds
 the dataset if needed, and loads the catalogue.
 
 ## Data model
 
-Seventeen tables, created by numbered SQL files in `twiggy/migrations/`. The
+Seventeen tables, created by numbered SQL files in `twiggy/core/migrations/`. The
 last three (`group_orders`, `group_members`, `group_items`) hold group orders.
 
 | Table | Purpose | Notable rule |
@@ -190,7 +190,7 @@ for each message (`genie.run_turn`):
 2. **Ask instead of guessing.** See below.
 3. **A yes with nothing waiting** previews the cart if there is one.
 4. **The model works the tools.** It is given twelve tools plus `checkout`
-   and `out_of_scope` signals (declared in `genie_prompt.py`). It is never given
+   and `out_of_scope` signals (declared in `twiggy/agent/prompts.py`). It is never given
    `place_order` or `preview_order`; if it calls them anyway it gets "not
    available". Tokens are buffered per step so discarded drafts from pre-tool
    narration or `[Twiggy check]` retries never flash on screen and overwrite the
@@ -306,7 +306,7 @@ touch orders.
 
 ### Voice
 
-Voice uses a two-layer design across `web/voice.js` and `twiggy/voice_routes.py`:
+Voice uses a two-layer design across `web/voice.js` and `twiggy/api/voice.py`:
 
 - **Primary (all modern browsers: Chrome, Edge, Brave, Firefox, Safari).**
   `MediaRecorder` captures microphone audio while an `AudioContext`/`AnalyserNode`
@@ -386,8 +386,9 @@ production.
 
 ## Testing
 
-About 300 test functions, most parametrised, in `tests/`. They use a real
-PostgreSQL and drive `/mcp` with the official MCP client.
+939 automated test cases organized under `tests/unit/`, `tests/commerce/`,
+`tests/mcp/`, and `tests/app/`. They run against a real embedded PostgreSQL and
+drive `/mcp` with the official MCP client.
 
 - Rules are checked against every dish in the dataset and against an
   independent rewrite, with random profiles.

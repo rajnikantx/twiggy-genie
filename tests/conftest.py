@@ -6,11 +6,11 @@ import itertools
 import pytest
 from fastapi.testclient import TestClient
 
-from twiggy import security
-from twiggy.config import ROOT_DIR, Settings
-from twiggy.db import Database, migrate
+from twiggy.core import security
+from twiggy.core.config import ROOT_DIR, Settings
+from twiggy.core.db import Database, migrate
 from twiggy.main import create_app
-from twiggy.seed import seed_catalogue
+from twiggy.commerce.seed import seed_catalogue
 
 DATA_DIR = ROOT_DIR / "data"
 
@@ -52,7 +52,7 @@ def database(tmp_path_factory):
 @pytest.fixture(scope="session")
 def catalogue(database):
     """The read-only catalogue, loaded from the seeded database once."""
-    from twiggy.catalogue import load_catalogue
+    from twiggy.commerce.catalogue import load_catalogue
 
     return load_catalogue(database)
 

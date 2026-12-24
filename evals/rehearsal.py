@@ -31,8 +31,8 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from evals.run_evals import Catalog, breaks_profile
-from twiggy.config import load_settings
-from twiggy.genie_llm import ModelUnavailable, OpenAIChatModel
+from twiggy.core.config import load_settings
+from twiggy.agent.llm import ModelUnavailable, OpenAIChatModel
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 PLAIN_PROMPT = "You are a helpful assistant. Use the available tools to do what the user asks."
