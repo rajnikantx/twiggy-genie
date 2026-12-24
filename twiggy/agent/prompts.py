@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 MODEL_TOOLS = ("search_restaurants", "get_menu", "add_to_cart", "update_cart_item",
-               "remove_from_cart", "clear_cart", "view_cart", "track_order", "cancel_order",
+               "remove_from_cart", "clear_cart", "view_cart", "track_order",
                "get_order_history", "get_profile", "get_suggestions")
 CART_TOOLS = {"add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart"}
 
@@ -11,6 +11,15 @@ CHECKOUT = {"type": "function", "function": {
     "description": "Show the user the cart preview and ask for their yes. Call it when the "
                    "user wants to order the cart as it is. It orders nothing.",
     "parameters": {"type": "object", "properties": {}}}}
+
+REQUEST_CANCEL = {"type": "function", "function": {
+    "name": "request_cancel_order",
+    "description": "Ask the user to confirm cancelling an order. It cancels nothing by itself: "
+                   "Twiggy checks the order and asks the user to confirm before cancelling. "
+                   "Pass order_id if the user named one, or omit it for their latest order.",
+    "parameters": {"type": "object", "properties": {
+        "order_id": {"type": "string", "description": "Order id, e.g. ord_1234abcd. Omit for the latest order."},
+    }}}}
 
 OUT_OF_SCOPE = {"type": "function", "function": {
     "name": "out_of_scope",
@@ -73,6 +82,11 @@ mixes both, do the food part and say in one sentence that you can't help with th
 - You cannot place orders and you must not ask for confirmation or repeat the cart breakdown, \
 total, ETA, or address. After you change the cart, Twiggy displays the order preview card \
 automatically — just confirm what you added/changed in one short sentence.
+- Cancelling orders: you cannot cancel an order directly. When the user wants to cancel an order, \
+call request_cancel_order (with order_id if they gave one, otherwise omit it) so Twiggy asks the \
+user to confirm before cancelling.
+- Order tracking: whenever you report an order's status or tracking update, always specify which \
+order you are talking about — include the restaurant name, dish name(s), and order id.
 - For "the usual" or "same again", look at get_order_history.
 - When the user only wants ideas ("what should I eat?", "suggest something for now"), call \
 get_suggestions: it picks dishes for the time of day and the weather. Describe two or three of \

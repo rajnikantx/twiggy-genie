@@ -24,9 +24,13 @@ _YES = {"yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure", "confirm", "conf
         "ऑर्डर कर दो", "ऑर्डर करो", "पक्का"}
 _REPLACE_YES = _YES | {"replace", "replace it", "replace cart", "replace the cart",
                        "switch", "switch it", "yes replace", "yes replace it", "badal do"}
+_CANCEL_YES = _YES | {"cancel it", "cancel order", "cancel the order", "yes cancel",
+                      "yes cancel it", "cancel kar do"}
 _NO = {"no", "n", "nope", "nah", "cancel", "stop", "nahi", "nahin", "mat karo", "rehne do",
        "dont", "do not", "not now", "never mind", "nevermind", "leave it",
        "नहीं", "नही", "ना", "मत करो", "रहने दो", "कैंसल", "रद्द", "रुक जाओ"}
+_KEEP_NO = (_NO - {"cancel"}) | {"keep", "keep it", "keep order", "keep the order",
+                                 "dont cancel", "do not cancel", "cancel mat karo"}
 _FILLER = {"please", "pls", "thanks", "thank", "you", "genie", "bhai", "yaar", "it", "that",
            "is", "fine", "great", "then", "now", "and", "the", "order", "go", "ahead",
            "प्लीज", "कृपया", "भाई", "यार", "ऑर्डर", "जीनी", "कर", "दो"}
@@ -64,6 +68,14 @@ def is_yes(text: str) -> bool:
 
 def is_replace_yes(text: str) -> bool:
     return _only(text, _REPLACE_YES) and not _only(text, _NO)
+
+
+def is_cancel_yes(text: str) -> bool:
+    return _only(text, _CANCEL_YES) and not _only(text, _KEEP_NO)
+
+
+def is_keep_order(text: str) -> bool:
+    return _only(text, _KEEP_NO)
 
 
 def is_no(text: str) -> bool:
@@ -303,7 +315,7 @@ _OFFER = re.compile(r"\b(i can add|i could add|want me to add|shall i add|should
 _QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|tell)\b")
 _POLITE_ORDER = re.compile(
     r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?"
-    r"(?:order|add|get|bring|place|swap|change|replace|remove|clear|empty|make|update|increase|decrease|double)\b")
+    r"(?:order|add|get|bring|place|swap|change|replace|remove|clear|empty|make|update|increase|decrease|double|cancel)\b")
 _BROWSE = re.compile(
     r"\b(?:list|show|browse|display|see|name)\b"
     r"|\b(?:let me know|tell me|check if|see if|find out|just asking|just checking|wondering if|know if|know what)\b"

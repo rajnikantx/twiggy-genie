@@ -78,7 +78,7 @@ export function finishStep(bubble, result) {
 export function addStep(bubble, call, result) {
   const box = traceList(bubble);
   const detail = call.arguments?.query || call.arguments?.cuisine || call.arguments?.dish_id
-    || call.arguments?.restaurant_id || "";
+    || call.arguments?.restaurant_id || call.arguments?.order_id || "";
   const item = el("li", {}, (TOOL_LABELS[call.tool] || call.tool) + (detail ? ` (${detail})` : "") + " ",
     el("span", { class: "outcome", text: "…" }));
   $("ol", box).append(item);
@@ -86,10 +86,10 @@ export function addStep(bubble, call, result) {
   $("summary", box).textContent = `What Genie did (${$("ol", box).children.length} steps)`;
 }
 
-export function answerButtons(onAnswer) {
+export function answerButtons(onAnswer, yesLabel = "Yes, place order", noLabel = "No") {
   return el("div", { class: "actions" },
-    el("button", { type: "button", class: "btn primary", text: "Yes, place order", onclick: () => onAnswer("yes") }),
-    el("button", { type: "button", class: "btn secondary", text: "No", onclick: () => onAnswer("no") }));
+    el("button", { type: "button", class: "btn primary", text: yesLabel, onclick: () => onAnswer("yes") }),
+    el("button", { type: "button", class: "btn secondary", text: noLabel, onclick: () => onAnswer("no") }));
 }
 
 export function previewCard(preview, onAnswer) {

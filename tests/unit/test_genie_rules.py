@@ -7,8 +7,9 @@ import pytest
 
 from tests.conftest import DATA_DIR
 from twiggy.agent.rules import (
-    Constraints, cart_violations, clarifying_question, extract_constraints, is_no, is_question,
-    is_replace_yes, is_yes, relaxes_price_limit, render_preview, strip_descriptions,
+    Constraints, cart_violations, clarifying_question, extract_constraints, is_cancel_yes,
+    is_keep_order, is_no, is_question, is_replace_yes, is_yes, relaxes_price_limit, render_preview,
+    strip_descriptions,
 )
 
 INTENTS = {i["id"]: i for i in json.loads((DATA_DIR / "intents.json").read_text("utf-8"))}
@@ -29,6 +30,16 @@ def test_replace_yes_accepts_replace_phrases_without_polluting_order_yes(text):
     assert is_replace_yes(text)
     if "replace" in text or "switch" in text:
         assert not is_yes(text)
+
+
+@pytest.mark.parametrize("text", ["yes", "cancel it", "yes cancel", "cancel the order", "go for it"])
+def test_cancel_yes_and_keep_order_do_not_conflict_on_the_word_cancel(text):
+    assert is_cancel_yes(text) and not is_keep_order(text)
+
+
+@pytest.mark.parametrize("text", ["no", "keep it", "keep the order", "dont cancel", "nahi"])
+def test_keep_order_declines_cancellation(text):
+    assert is_keep_order(text) and not is_cancel_yes(text)
 
 
 @pytest.mark.parametrize("text", [
@@ -190,6 +201,7 @@ def test_devanagari_hindi_yes_no_and_limits_work_in_code():
     ("just checking what spicy food is available", True),
     ("Can you order me something spicy under 300 rupees", False),
     ("Can you remove the dosa?", False),
+    ("Can you cancel my order?", False),
     ("Could you make it two?", False),
     ("order from Spice House 7, whatever they recommend", False),
     ("something spicy under ₹300", False),

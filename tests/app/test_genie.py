@@ -115,8 +115,8 @@ def test_the_model_is_never_offered_the_ordering_tools(genie):
     chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa."))
     chat.send("order me a dosa")
     offered = set(chat.script.seen[0]["tools"])
-    assert "place_order" not in offered and "preview_order" not in offered
-    assert {"search_restaurants", "get_menu", "add_to_cart", "checkout"} <= offered
+    assert {"place_order", "preview_order", "cancel_order"}.isdisjoint(offered)
+    assert {"search_restaurants", "get_menu", "add_to_cart", "checkout", "request_cancel_order"} <= offered
 
 
 def test_a_model_that_tries_to_order_by_itself_gets_nowhere(genie, db):
@@ -596,6 +596,41 @@ def test_declining_cart_replacement_keeps_existing_cart(genie, db):
     kept = chat.send("no")
     assert kept["kind"] == "declined" and "kept your current cart" in kept["reply"].lower()
     assert [item["dish_id"] for item in chat.cart()["items"]] == ["D0001"]
+
+
+def test_cancelling_an_order_in_chat_requires_confirmation_in_code(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
+        calls(("request_cancel_order", {})),
+        calls(("request_cancel_order", {})),
+    )
+    assert chat.send("a masala dosa please")["kind"] == "preview"
+    placed = chat.send("yes")
+    assert placed["kind"] == "order"
+    order_id = placed["order"]["order_id"]
+
+    # First cancel request asks for confirmation and names the specific order; order stays active.
+    ask = chat.send("cancel my order")
+    assert ask["kind"] == "cancel_confirm"
+    assert order_id in ask["reply"] and "Mysore Masala Dosa" in ask["reply"] and "Chaat Hub 1" in ask["reply"]
+    assert chat.client.get(f"/api/orders/{order_id}", headers=chat.headers).json()["status"] == "PLACED"
+
+    # Declining keeps the order untouched (0 extra model calls).
+    calls_before_keep = len(chat.script.seen)
+    kept = chat.send("keep it")
+    assert kept["kind"] == "declined" and order_id in kept["reply"]
+    assert len(chat.script.seen) == calls_before_keep
+    assert chat.client.get(f"/api/orders/{order_id}", headers=chat.headers).json()["status"] == "PLACED"
+
+    # Requesting again and confirming executes cancel_order in code (0 extra model calls).
+    ask2 = chat.send("can you cancel my order?")
+    assert ask2["kind"] == "cancel_confirm"
+    calls_before_yes = len(chat.script.seen)
+    cancelled = chat.send("cancel it")
+    assert cancelled["kind"] == "message" and order_id in cancelled["reply"]
+    assert cancelled["order"]["status"] == "CANCELLED"
+    assert len(chat.script.seen) == calls_before_yes
+    assert chat.client.get(f"/api/orders/{order_id}", headers=chat.headers).json()["status"] == "CANCELLED"
 
 
 def test_information_only_query_hides_cart_mutation_tools_in_code(genie, db):

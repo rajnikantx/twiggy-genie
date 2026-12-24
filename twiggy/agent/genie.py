@@ -21,7 +21,7 @@ from twiggy.agent import rules as rules
 from twiggy.commerce import suggestions
 from twiggy.agent.llm import NOT_CONFIGURED, ChatModel, ModelUnavailable
 from twiggy.agent.prompts import (
-    ABOUT, CART_TOOLS, CHECKOUT, MODEL_TOOLS, OUT_OF_SCOPE, REFUSAL, SYSTEM_PROMPT,
+    ABOUT, CART_TOOLS, CHECKOUT, MODEL_TOOLS, OUT_OF_SCOPE, REFUSAL, REQUEST_CANCEL, SYSTEM_PROMPT,
 )
 
 logger = logging.getLogger("twiggy.genie")
@@ -82,6 +82,18 @@ class _LoopState:
     cart_error: str = ""
     fixes: int = 0
     pending_replace: dict | None = None
+    pending_cancel: dict | None = None
+
+
+def _order_summary(order: dict) -> str:
+    items = ", ".join(f"{item['quantity']} x {item['name']}" for item in order.get("items", []))
+    who = (order.get("restaurant") or {}).get("name") or "your restaurant"
+    parts = [f"{items} from {who}" if items else who]
+    if order.get("total") is not None:
+        parts.append(f"₹{order['total']}")
+    if order.get("order_id"):
+        parts.append(order["order_id"])
+    return " · ".join(parts)
 
 
 def _order_text(order: dict) -> str:
@@ -184,6 +196,23 @@ async def _handle_pending_replace(turn: _Turn, state: dict, limits: rules.Constr
     return None
 
 
+async def _handle_pending_cancel(turn: _Turn, state: dict, pending_cancel: dict,
+                                 text: str) -> TurnResult | None:
+    """Resolve a pending order-cancellation confirmation in code."""
+    summary = pending_cancel.get("summary") or pending_cancel["order_id"]
+    if rules.is_cancel_yes(text):
+        ok, data = await turn.call("cancel_order", {"order_id": pending_cancel["order_id"]})
+        if ok:
+            return TurnResult(reply=f"Order cancelled ({summary}).", kind="message",
+                              state=state, trace=turn.trace, order=data)
+        return TurnResult(reply="I couldn't cancel that order: " + data.get("message", ""),
+                          kind="message", state=state, trace=turn.trace)
+    if rules.is_keep_order(text):
+        return TurnResult(reply=f"Okay, I kept your order ({summary}).",
+                          kind="declined", state=state, trace=turn.trace)
+    return None
+
+
 async def _execute_tool_calls(
     turn: _Turn, messages: list[dict], reply: Any, allowed: set[str],
     loop: _LoopState, limits: rules.Constraints, newly_extracted: rules.Constraints,
@@ -203,7 +232,24 @@ async def _execute_tool_calls(
         elif call.name == "checkout":
             loop.wants_checkout = True
             content = {"ok": True, "note": "Twiggy will show the preview."}
-        elif call.name not in allowed:     # place_order, preview_order, anything else
+        elif call.name == "request_cancel_order":
+            track_args = {"order_id": call.arguments["order_id"]} if call.arguments.get("order_id") else {}
+            ok, order = await turn.call("track_order", track_args)
+            if not ok:
+                content = {"error": order}
+            elif not order.get("can_cancel"):
+                summary = _order_summary(order)
+                content = {
+                    "can_cancel": False, "status": order.get("status"),
+                    "order_id": order.get("order_id"), "summary": summary,
+                    "note": f"This order ({summary}) is already {order.get('status')} and cannot be cancelled.",
+                }
+            else:
+                summary = _order_summary(order)
+                loop.pending_cancel = {"order_id": order["order_id"], "summary": summary}
+                content = {"ok": True, "order_id": order["order_id"], "summary": summary,
+                           "note": "Twiggy will ask the user to confirm cancelling this order."}
+        elif call.name not in allowed:     # place_order, preview_order, cancel_order, anything else
             content = {"error": {"code": "NOT_AVAILABLE",
                                  "message": "That tool is not available to you."}}
         else:
@@ -291,18 +337,23 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
         turn_limits = limits
     pending = state.pop("pending", None)
     pending_replace = state.pop("pending_replace", None)
+    pending_cancel = state.pop("pending_cancel", None)
     asked_last_time = bool(state.pop("asked", False))
 
     def done(reply: str, kind: str, **extra: Any) -> TurnResult:
         return TurnResult(reply=reply, kind=kind, state=state, trace=turn.trace, **extra)
 
-    # --- 1. a preview or cart replacement is waiting for the user's answer ----
+    # --- 1. a preview, cart replacement, or cancel confirmation is waiting ----
     if pending:
         resolved = await _handle_pending(turn, state, limits, pending, text)
         if resolved is not None:
             return resolved
     elif pending_replace:
         resolved = await _handle_pending_replace(turn, state, limits, pending_replace, text)
+        if resolved is not None:
+            return resolved
+    elif pending_cancel:
+        resolved = await _handle_pending_cancel(turn, state, pending_cancel, text)
         if resolved is not None:
             return resolved
     elif rules.is_no(text) and not rules.clarifying_question(
@@ -345,7 +396,7 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
         read_only_tools = tuple(name for name in MODEL_TOOLS if name not in CART_TOOLS)
         schemas = await tools.schemas(read_only_tools) + [OUT_OF_SCOPE]
     else:
-        schemas = await tools.schemas(MODEL_TOOLS) + [CHECKOUT, OUT_OF_SCOPE]
+        schemas = await tools.schemas(MODEL_TOOLS) + [CHECKOUT, REQUEST_CANCEL, OUT_OF_SCOPE]
     allowed = {schema["function"]["name"] for schema in schemas}
     messages = _build_messages(history, text, turn_limits, info_only=info_only)
     result = TurnResult(reply="", kind="message", state=state, trace=turn.trace)
@@ -382,6 +433,8 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             if refused:
                 result.reply, result.kind = REFUSAL, "refused"
                 return result
+            if loop.pending_cancel and not loop.cart_changed:
+                break
             continue
 
         feedback = await _retry_feedback(turn, loop, limits, text, reply_text)
@@ -403,6 +456,12 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             final.model_calls, final.prompt_tokens = result.model_calls, result.prompt_tokens
             final.completion_tokens = result.completion_tokens
             return final
+    if loop.pending_cancel:
+        state["pending_cancel"] = loop.pending_cancel
+        result.reply = (f"Are you sure you want to cancel this order "
+                        f"({loop.pending_cancel['summary']})? (yes / no)")
+        result.kind = "cancel_confirm"
+        return result
     if not loop.cart_changed and loop.pending_replace:
         state["pending_replace"] = loop.pending_replace
     if emit is not None and final_tokens:

@@ -1,5 +1,5 @@
 // The side panels: live cart, order tracking, past orders and the profile form.
-import { $, el, api, rupees } from "./dom.js";
+import { $, el, api, rupees, confirmDialog } from "./dom.js";
 
 let hooks = { send() {}, note() {}, onTrack() {}, onProfileSaved() {} };
 export function initPanels(callbacks) { hooks = callbacks; }
@@ -70,13 +70,31 @@ function stopTracking() {
   source = null;
 }
 
+function orderLabel(order) {
+  const items = (order.items || [])
+    .map((item) => `${item.quantity > 1 ? `${item.quantity} × ` : ""}${item.name}`)
+    .join(", ");
+  const who = order.restaurant?.name || "your restaurant";
+  const parts = [items ? `${items} from ${who}` : who];
+  if (order.order_id) parts.push(order.order_id);
+  return parts.join(" · ");
+}
+
 async function cancelOrder(order) {
+  const confirmed = await confirmDialog({
+    title: "Cancel this order?",
+    message: `${orderLabel(order)} (${rupees(order.total)}) will be cancelled.`,
+    confirmText: "Cancel order",
+    cancelText: "Keep order",
+  });
+  if (!confirmed) return;
   try {
     const cancelled = await api(`/api/orders/${encodeURIComponent(order.order_id)}/cancel`, { method: "POST" });
     stopTracking();
     lastStatus = cancelled.status;
     renderOrder(cancelled);
-    hooks.note("Order cancelled.");
+    hooks.note(`Order cancelled (${orderLabel(cancelled)}).`);
+    clearOrdersCache();
     refreshOrders();
   } catch (error) {
     hooks.note(error.message);
@@ -88,7 +106,9 @@ function renderOrder(order) {
   const cancelled = order.status === "CANCELLED";
   $("#order-card").hidden = false;
   $("#order").replaceChildren(
-    el("p", {}, el("span", { class: cancelled ? "status cancelled" : "status", text: LABEL[order.status] || order.status })),
+    el("p", {},
+      el("span", { class: cancelled ? "status cancelled" : "status", text: LABEL[order.status] || order.status }),
+      order.order_id && el("span", { class: "hint", text: ` · ${order.order_id}` })),
     el("p", { class: "facts" }, el("strong", { text: order.restaurant.name }),
       ` · ${order.items.map((item) => `${item.quantity} x ${item.name}`).join(", ")} · ${rupees(order.total)}`),
     el("ol", { class: "steps" }, STAGES.map(([status, label]) =>
@@ -111,7 +131,7 @@ export function trackOrder(order) {
     renderOrder(update);
     if (update.status !== lastStatus) {
       lastStatus = update.status;
-      hooks.note(`Order update: ${LABEL[update.status] || update.status}.`);
+      hooks.note(`Order update (${orderLabel(update)}): ${LABEL[update.status] || update.status}.`);
     }
   });
   source.addEventListener("end", stopTracking);

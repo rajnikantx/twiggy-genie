@@ -112,8 +112,10 @@ function showReply({ bubble, body }, data) {
   if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview, send));
   if (data.kind === "second_yes") bubble.append(answerButtons(send));
+  if (data.kind === "cancel_confirm") bubble.append(answerButtons(send, "Yes, cancel order", "No, keep order"));
   if (data.order) {
     clearSuggestionsCache();
+    clearOrdersCache();
     trackOrder(data.order);
   }
   setActiveChat(conversationId);
