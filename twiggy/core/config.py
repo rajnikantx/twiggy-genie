@@ -38,6 +38,15 @@ class Settings:
     db_pool_max: int = 10
     #: Where current weather comes from. Empty = no weather lookups (tests).
     weather_url: str = ""
+    #: Optional Google OAuth 2.0 credentials for "Continue with Google" on the web app.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    #: Optional override; defaults to "<public_base_url>/api/auth/google/callback".
+    google_redirect_uri: str = ""
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -98,4 +107,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         # WEATHER_API_URL=off turns weather-based suggestions off.
         weather_url=("" if text("WEATHER_API_URL").lower() == "off"
                      else text("WEATHER_API_URL") or DEFAULT_WEATHER_URL),
+        google_client_id=text("GOOGLE_CLIENT_ID"),
+        google_client_secret=text("GOOGLE_CLIENT_SECRET"),
+        google_redirect_uri=text("GOOGLE_REDIRECT_URI"),
     )

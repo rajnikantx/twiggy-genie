@@ -328,11 +328,28 @@ function setMode(next) {
 }
 $("#switch-mode").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
 
-// Capture a shared group-order link (?group=KP7M3X) so friends auto-join after sign-in.
-const inviteCode = (new URLSearchParams(location.search).get("group") || "").trim().toUpperCase();
-if (/^[A-Z0-9]{4,12}$/.test(inviteCode)) {
-  sessionStorage.setItem(GROUP_CODE_KEY, inviteCode);
-  history.replaceState(null, "", location.pathname);
+const OAUTH_ERRORS = {
+  cancelled: "Google sign-in was cancelled.",
+  not_configured: "Google sign-in is not configured on this server yet.",
+  invalid_state: "Your Google sign-in session expired. Please try again.",
+  exchange_failed: "Could not reach Google to finish sign-in. Please try again.",
+  unverified_email: "Your Google account email must be verified to sign in.",
+  account_conflict: "That email is already linked to a different Google account.",
+};
+
+// Capture a shared group-order link (?group=KP7M3X) and any OAuth error (?auth_error=...).
+const startupParams = new URLSearchParams(location.search);
+const inviteCode = (startupParams.get("group") || "").trim().toUpperCase();
+const oauthError = (startupParams.get("auth_error") || "").trim();
+if (/^[A-Z0-9]{4,12}$/.test(inviteCode)) sessionStorage.setItem(GROUP_CODE_KEY, inviteCode);
+if (inviteCode || oauthError) history.replaceState(null, "", location.pathname);
+
+async function loadAuthProviders() {
+  try {
+    const providers = await api("/api/auth/providers");
+    const box = $("#google-auth");
+    if (box) box.hidden = !providers?.google;
+  } catch { /* keep Google button hidden if unreachable */ }
 }
 
 function showAuth(next = "login") {
@@ -440,9 +457,18 @@ initGroup({
 });
 initProfileForm();
 setMode("login");
+loadAuthProviders();
 try {
   await enter(await api("/api/auth/me"));
 } catch {
-  if (sessionStorage.getItem(GROUP_CODE_KEY)) showAuth("signup");
-  else showLanding();
+  if (oauthError) {
+    showAuth("login");
+    const problem = $("#auth-error");
+    problem.textContent = OAUTH_ERRORS[oauthError] || "Google sign-in failed. Please try again.";
+    problem.hidden = false;
+  } else if (sessionStorage.getItem(GROUP_CODE_KEY)) {
+    showAuth("signup");
+  } else {
+    showLanding();
+  }
 }

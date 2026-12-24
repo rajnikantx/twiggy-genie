@@ -57,6 +57,48 @@ def find_login(conn: psycopg.Connection, email: str) -> dict | None:
     ).fetchone()
 
 
+def find_or_create_google_user(
+    conn: psycopg.Connection, *, google_sub: str, email: str, name: str,
+    default_profile: dict[str, Any],
+) -> dict:
+    """Sign in or sign up a user verified by Google OAuth.
+
+    Matches by stable `google_sub` first, then links an existing non-eval account
+    with the same verified email, or creates a new account with default profile.
+    """
+    existing = conn.execute(
+        f"select {_USER_COLUMNS} from users where google_sub = %s and not is_eval",
+        (google_sub,),
+    ).fetchone()
+    if existing is not None:
+        if name and not existing["name"]:
+            existing = conn.execute(
+                f"update users set name = %s where id = %s returning {_USER_COLUMNS}",
+                (name, existing["id"]),
+            ).fetchone()
+        return existing
+
+    by_email = conn.execute(
+        f"select {_USER_COLUMNS}, google_sub from users where email = %s and not is_eval",
+        (email,),
+    ).fetchone()
+    if by_email is not None:
+        if by_email["google_sub"] and by_email["google_sub"] != google_sub:
+            raise ApiError(409, "OAUTH_ACCOUNT_CONFLICT",
+                           "This email is already linked to a different Google account.")
+        updated_name = by_email["name"] or name
+        return conn.execute(
+            f"update users set google_sub = %s, name = %s where id = %s returning {_USER_COLUMNS}",
+            (google_sub, updated_name, by_email["id"]),
+        ).fetchone()
+
+    user = create_user(conn, email=email, password_hash=None, name=name, profile=default_profile)
+    return conn.execute(
+        f"update users set google_sub = %s where id = %s returning {_USER_COLUMNS}",
+        (google_sub, user["id"]),
+    ).fetchone()
+
+
 def password_matches(login: dict | None, password: str) -> bool:
     """Always runs one full hash, even for an unknown email or an account with
     no password, so the response time does not reveal which emails exist."""

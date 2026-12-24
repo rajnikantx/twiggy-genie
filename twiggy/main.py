@@ -22,6 +22,7 @@ from twiggy.api.chat import router as genie_router
 from twiggy.mcp.server import MCP_PATH, build_mcp
 from twiggy.core.ratelimit import RateLimiter
 from twiggy.api.auth import router
+from twiggy.api.oauth import router as oauth_router
 from twiggy.commerce.seed import seed_catalogue
 from twiggy.api.voice import router as voice_router
 from twiggy.commerce.weather import Weather
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         app.state.catalogue = load_catalogue(db)
     app.add_middleware(SecurityHeaders)
     app.include_router(router)
+    app.include_router(oauth_router)
     app.include_router(commerce_router)
     app.include_router(genie_router)
     app.include_router(voice_router)
@@ -107,6 +109,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.include_router(web_router)
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.state.genie_model = None   # built from the settings on first use; tests set their own
+    app.state.google_exchange = None   # tests can replace Google's OAuth exchange cleanly
     # The MCP server reads db, catalogue and settings from app.state on each call.
     # Registered as plain routes (not a mount) so "/mcp" is served without a redirect.
     mcp_server, mcp_endpoint = build_mcp(app.state)

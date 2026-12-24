@@ -238,6 +238,20 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .auth-side li::before { content: "✓"; position: absolute; left: 0; font-weight: 800; }
 .auth-card { border-radius: 0 var(--radius-l) var(--radius-l) 0; box-shadow: none; padding: 36px; }
 .lead { color: var(--muted-foreground); font-size: 14px; margin-bottom: 20px; }
+.oauth-block { margin-bottom: 14px; }
+.btn.google {
+  gap: 10px; background: var(--card); color: var(--foreground);
+  border-color: var(--input-border); text-decoration: none;
+}
+.btn.google:hover { background: var(--muted); }
+.google-icon { flex: none; }
+.auth-divider {
+  display: flex; align-items: center; gap: 12px; margin: 14px 0 4px;
+  color: var(--muted-foreground); font-size: 12.5px;
+}
+.auth-divider::before, .auth-divider::after {
+  content: ""; flex: 1; height: 1px; background: var(--divider);
+}
 .switch { margin: 14px 0 0; font-size: 13.5px; text-align: center; }
 
 /* --- app layout (after sign in) --- */
