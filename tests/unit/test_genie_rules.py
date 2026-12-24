@@ -8,7 +8,7 @@ import pytest
 from tests.conftest import DATA_DIR
 from twiggy.agent.rules import (
     Constraints, cart_violations, clarifying_question, extract_constraints, is_no, is_question,
-    is_yes, relaxes_price_limit, render_preview, strip_descriptions,
+    is_replace_yes, is_yes, relaxes_price_limit, render_preview, strip_descriptions,
 )
 
 INTENTS = {i["id"]: i for i in json.loads((DATA_DIR / "intents.json").read_text("utf-8"))}
@@ -18,10 +18,17 @@ INTENTS = {i["id"]: i for i in json.loads((DATA_DIR / "intents.json").read_text(
 
 @pytest.mark.parametrize("text", [
     "yes", "Yes!", "y", "yeah", "ok", "okay", "sure", "yes please", "ok go ahead", "go ahead",
-    "confirm", "place the order", "haan", "haan kar do", "theek hai", "Yes, order it", "done",
+    "go for it", "confirm", "place the order", "haan", "haan kar do", "theek hai", "Yes, order it", "done",
 ])
 def test_a_clear_yes_is_a_yes(text):
     assert is_yes(text) and not is_no(text)
+
+
+@pytest.mark.parametrize("text", ["go for it", "yes", "replace it", "yes replace it", "switch it"])
+def test_replace_yes_accepts_replace_phrases_without_polluting_order_yes(text):
+    assert is_replace_yes(text)
+    if "replace" in text or "switch" in text:
+        assert not is_yes(text)
 
 
 @pytest.mark.parametrize("text", [

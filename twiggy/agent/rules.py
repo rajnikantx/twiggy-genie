@@ -18,10 +18,12 @@ from twiggy.commerce.profile_rules import known_allergens
 
 _YES = {"yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure", "confirm", "confirmed",
         "haan", "han", "haanji", "ha", "ji", "theek", "thik", "theek hai", "thik hai",
-        "kar do", "kardo", "order kar do", "go ahead", "do it", "place it", "place order",
+        "kar do", "kardo", "order kar do", "go ahead", "go for it", "do it", "place it", "place order",
         "place the order", "order it", "sounds good", "looks good", "perfect", "done",
         "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "ठीक", "ठीक है", "कर दो",
         "ऑर्डर कर दो", "ऑर्डर करो", "पक्का"}
+_REPLACE_YES = _YES | {"replace", "replace it", "replace cart", "replace the cart",
+                       "switch", "switch it", "yes replace", "yes replace it", "badal do"}
 _NO = {"no", "n", "nope", "nah", "cancel", "stop", "nahi", "nahin", "mat karo", "rehne do",
        "dont", "do not", "not now", "never mind", "nevermind", "leave it",
        "नहीं", "नही", "ना", "मत करो", "रहने दो", "कैंसल", "रद्द", "रुक जाओ"}
@@ -58,6 +60,10 @@ def _only(text: str, phrases: set[str]) -> bool:
 
 def is_yes(text: str) -> bool:
     return _only(text, _YES) and not _only(text, _NO)
+
+
+def is_replace_yes(text: str) -> bool:
+    return _only(text, _REPLACE_YES) and not _only(text, _NO)
 
 
 def is_no(text: str) -> bool:

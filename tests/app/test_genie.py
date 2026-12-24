@@ -560,18 +560,42 @@ def test_yes_list_them_returns_the_restaurant_list_without_forcing_add_to_cart(g
 
 
 def test_different_restaurant_cart_asks_before_replacing_without_forced_retry(genie, db):
-    # D0001 is from R001; D0026 is from R002 (different restaurant).
+    # D0001 is from R001 (₹343); D0026 is from R002 (different restaurant).
     chat = genie(
         calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
-        calls(("search_restaurants", {"query": "sweet"})),
+        calls(("search_restaurants", {"query": "spicy", "max_price": 200})),
+        say("Spicy options under ₹200:\n1. Dish from R002\nWant me to add any of these?"),
         calls(("add_to_cart", {"dish_id": "D0026"})),
         say("Your cart already has items from R001. Want me to replace it?"),
     )
     assert chat.send("a masala dosa please")["kind"] == "preview"
-    reply = chat.send("anything sweet now")
-    assert reply["kind"] == "message" and "replace" in reply["reply"].lower()
-    # 2 model calls on turn 1 + 3 model calls on turn 2 (search, add -> CART_HAS_OTHER_RESTAURANT, ask) — no extra nudge!
-    assert len(chat.script.seen) == 5
+    # Info-only browse with a price filter does not touch the cart or lock a stale cap.
+    browsed = chat.send("If you have anything spicy under 200 rupees, let me know.")
+    assert browsed["kind"] == "message"
+    # Asking to add from R002 asks before replacing (no extra nudge).
+    ask_replace = chat.send("add the dish from R002")
+    assert ask_replace["kind"] == "message" and "replace" in ask_replace["reply"].lower()
+    calls_before_confirm = len(chat.script.seen)
+    # Confirming with "go for it" replaces the cart directly in code (0 extra model calls) and previews it.
+    replaced = chat.send("go for it")
+    assert replaced["kind"] == "preview"
+    assert len(chat.script.seen) == calls_before_confirm
+    cart = chat.cart()
+    assert cart["restaurant"]["id"] == "R002"
+    assert [item["dish_id"] for item in cart["items"]] == ["D0026"]
+
+
+def test_declining_cart_replacement_keeps_existing_cart(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
+        calls(("add_to_cart", {"dish_id": "D0026"})),
+        say("Your cart already has items from R001. Want me to replace it?"),
+    )
+    assert chat.send("a masala dosa please")["kind"] == "preview"
+    assert chat.send("add D0026")["kind"] == "message"
+    kept = chat.send("no")
+    assert kept["kind"] == "declined" and "kept your current cart" in kept["reply"].lower()
+    assert [item["dish_id"] for item in chat.cart()["items"]] == ["D0001"]
 
 
 def test_information_only_query_hides_cart_mutation_tools_in_code(genie, db):

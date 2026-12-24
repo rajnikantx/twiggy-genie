@@ -81,6 +81,7 @@ class _LoopState:
     nudged: bool = False
     cart_error: str = ""
     fixes: int = 0
+    pending_replace: dict | None = None
 
 
 def _order_text(order: dict) -> str:
@@ -163,6 +164,26 @@ async def _handle_pending(turn: _Turn, state: dict, limits: rules.Constraints,
     return None
 
 
+async def _handle_pending_replace(turn: _Turn, state: dict, limits: rules.Constraints,
+                                  pending_replace: dict, text: str) -> TurnResult | None:
+    """Resolve a pending cart-replacement confirmation in code without asking the model to guess."""
+    if rules.is_replace_yes(text):
+        ok, data = await turn.call("add_to_cart", {
+            "dish_id": pending_replace["dish_id"],
+            "quantity": pending_replace.get("quantity", 1),
+            "replace_cart": True,
+        })
+        if ok:
+            return await _preview_cart(turn, state, limits, data.get("message", "Replaced your cart."))
+        return TurnResult(reply="I couldn't replace your cart: " + data.get("message", ""),
+                          kind="message", state=state, trace=turn.trace)
+    if rules.is_no(text):
+        return TurnResult(
+            reply="Okay, I kept your current cart as it is.",
+            kind="declined", state=state, trace=turn.trace)
+    return None
+
+
 async def _execute_tool_calls(
     turn: _Turn, messages: list[dict], reply: Any, allowed: set[str],
     loop: _LoopState, limits: rules.Constraints, newly_extracted: rules.Constraints,
@@ -187,13 +208,23 @@ async def _execute_tool_calls(
                                  "message": "That tool is not available to you."}}
         else:
             ok, data = await turn.call(call.name, call.arguments)
-            loop.cart_changed = loop.cart_changed or (ok and call.name in CART_TOOLS)
-            if ok and call.name == "clear_cart":
+            if ok and call.name in CART_TOOLS:
+                loop.cart_changed = True
+                loop.pending_replace = None
+            if ok and (call.name == "clear_cart"
+                       or (call.name == "add_to_cart" and call.arguments.get("replace_cart"))):
                 limits.reset_order_limits()
                 limits.tighten(newly_extracted)
                 state["limits"] = limits.to_dict()
             if not ok and call.name in CART_TOOLS:
                 loop.cart_error = str(data.get("code", "an error"))
+                if (call.name == "add_to_cart"
+                        and data.get("code") == "CART_HAS_OTHER_RESTAURANT"
+                        and call.arguments.get("dish_id")):
+                    loop.pending_replace = {
+                        "dish_id": call.arguments["dish_id"],
+                        "quantity": call.arguments.get("quantity", 1),
+                    }
             loop.looked = loop.looked or call.name in ("search_restaurants", "get_menu")
             # Suggestions count as looking too, unless ideas are all the user asked for.
             loop.looked = loop.looked or (call.name == "get_suggestions"
@@ -244,19 +275,34 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
     turn = _Turn(tools, emit or _silent)
     limits = rules.Constraints.from_dict(state.get("limits"))
     newly_extracted = rules.extract_constraints(text)
-    if rules.relaxes_price_limit(text, newly_extracted):
-        limits.max_total = newly_extracted.max_total
-    limits.tighten(newly_extracted)
-    state["limits"] = limits.to_dict()
+    info_only = rules.is_question(text) or rules.asks_for_ideas(text)
+    if info_only:
+        turn_limits = rules.Constraints.from_dict(limits.to_dict())
+        turn_limits.tighten(newly_extracted)
+        for allergen in newly_extracted.avoid_allergens:
+            if allergen not in limits.avoid_allergens:
+                limits.avoid_allergens.append(allergen)
+        state["limits"] = limits.to_dict()
+    else:
+        if rules.relaxes_price_limit(text, newly_extracted):
+            limits.max_total = newly_extracted.max_total
+        limits.tighten(newly_extracted)
+        state["limits"] = limits.to_dict()
+        turn_limits = limits
     pending = state.pop("pending", None)
+    pending_replace = state.pop("pending_replace", None)
     asked_last_time = bool(state.pop("asked", False))
 
     def done(reply: str, kind: str, **extra: Any) -> TurnResult:
         return TurnResult(reply=reply, kind=kind, state=state, trace=turn.trace, **extra)
 
-    # --- 1. a preview is waiting for the user's answer ------------------------
+    # --- 1. a preview or cart replacement is waiting for the user's answer ----
     if pending:
         resolved = await _handle_pending(turn, state, limits, pending, text)
+        if resolved is not None:
+            return resolved
+    elif pending_replace:
+        resolved = await _handle_pending_replace(turn, state, limits, pending_replace, text)
         if resolved is not None:
             return resolved
     elif rules.is_no(text) and not rules.clarifying_question(
@@ -295,14 +341,13 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             return await _preview_cart(turn, state, limits)
 
     # --- 4. the model works the tools -----------------------------------------
-    info_only = rules.is_question(text) or rules.asks_for_ideas(text)
     if info_only:
         read_only_tools = tuple(name for name in MODEL_TOOLS if name not in CART_TOOLS)
         schemas = await tools.schemas(read_only_tools) + [OUT_OF_SCOPE]
     else:
         schemas = await tools.schemas(MODEL_TOOLS) + [CHECKOUT, OUT_OF_SCOPE]
     allowed = {schema["function"]["name"] for schema in schemas}
-    messages = _build_messages(history, text, limits, info_only=info_only)
+    messages = _build_messages(history, text, turn_limits, info_only=info_only)
     result = TurnResult(reply="", kind="message", state=state, trace=turn.trace)
     loop = _LoopState()
     reply_text = ""
@@ -358,6 +403,8 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             final.model_calls, final.prompt_tokens = result.model_calls, result.prompt_tokens
             final.completion_tokens = result.completion_tokens
             return final
+    if not loop.cart_changed and loop.pending_replace:
+        state["pending_replace"] = loop.pending_replace
     if emit is not None and final_tokens:
         for chunk in final_tokens:
             await turn.emit({"type": "token", "text": chunk})
