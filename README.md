@@ -202,16 +202,6 @@ python -m evals.rehearsal --base-url http://127.0.0.1:8000 --model gpt-5.4-mini
 
 ---
 
-## Deployment
-
-Defined in [render.yaml](render.yaml) for Render's free tier + hosted Postgres (Supabase/Neon):
-- **Build:** `pip install -r requirements.txt`
-- **Start:** `uvicorn twiggy.main:app --host 0.0.0.0 --port $PORT`
-- **Health check:** `/healthz` (plus `.github/workflows/keep-awake.yml` pinging `/readyz` every 10 minutes)
-- **Dashboard secrets:** `DATABASE_URL` (use Supabase's IPv4 Session pooler URL) and `OPENAI_API_KEY` (`OPENAI_MODEL` defaults to `gpt-5.4-mini`).
-
----
-
 ## Testing
 
 ```bash
