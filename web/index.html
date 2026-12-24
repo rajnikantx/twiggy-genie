@@ -6,8 +6,9 @@
   <title>Twiggy Genie: order food by just asking</title>
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css">
-  <script type="module" src="/static/app.js"></script>
+  <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
+  <link rel="stylesheet" href="/static/app.css?v=9">
+  <script type="module" src="/static/app.js?v=9"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -249,6 +250,7 @@
         <button type="button" id="new-chat" class="btn secondary small">New chat</button>
       </div>
       <div id="messages" class="messages" aria-live="polite"></div>
+      <p id="chips-label" class="chips-label"></p>
       <div id="chips" class="chips" aria-label="Ideas to try"></div>
       <form id="composer" class="composer">
         <label class="sr-only" for="msg">Message to Genie</label>

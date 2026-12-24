@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from . import accounts, carts, orders
 from .catalogue import get_menu, search_restaurants
 from .errors import ApiError
+from .suggestions import suggest
 from .web import Caller, current_user, json_object
 
 router = APIRouter()
@@ -81,6 +82,14 @@ def menu(restaurant_id: str, request: Request, caller: Caller = Depends(current_
         request.app.state.catalogue, _profile(request, caller), restaurant_id,
         query=_first(q, "query", "q"), max_price=q.get("max_price"), max_spice=q.get("max_spice"),
         only_allowed=_flag(q.get("only_allowed"), "only_allowed"))
+
+
+@router.get("/api/suggestions")
+def suggestions(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """Dishes for the time of day. Optional: meal, count."""
+    q = request.query_params
+    return suggest(request.app.state.catalogue, _profile(request, caller),
+                   meal=q.get("meal"), count=q.get("count"))
 
 
 # --- cart --------------------------------------------------------------------

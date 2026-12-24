@@ -249,6 +249,9 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .msg > .actions { margin-top: 12px; }
 
+.msg.genie.refused { background: var(--warn); color: var(--warn-foreground); }
+.chips-label { margin: 0; padding: 0 24px 8px; font-size: 15px; font-weight: 600; color: var(--muted-foreground); }
+.chips-label:empty { display: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 12px; }
 .chip { min-height: 44px; padding: 4px 16px; border-radius: 999px; border: 1px solid var(--input-border); background: var(--card); color: var(--foreground); font: inherit; font-size: 15px; cursor: pointer; transition: background-color var(--fast), border-color var(--fast); }
 .chip:hover { background: var(--muted); }
@@ -327,6 +330,7 @@ details[open] > summary { margin-bottom: 12px; }
   .messages { padding: 16px; }
   .msg { max-width: 94%; }
   .chips { padding: 0 16px 12px; }
+  .chips-label { padding: 0 16px 8px; }
   .composer { padding: 12px 16px; }
   .auth { padding: 16px 12px; }
   h1 { font-size: 24px; }

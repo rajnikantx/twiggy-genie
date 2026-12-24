@@ -25,7 +25,7 @@ JSON_RPC_HEADERS = {"Accept": "application/json, text/event-stream",
 REQUIRED_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order",
                   "place_order", "track_order", "cancel_order"}
 EXTRA_TOOLS = {"update_cart_item", "remove_from_cart", "clear_cart", "get_order_history",
-               "get_profile"}
+               "get_profile", "get_suggestions"}
 
 
 class World:

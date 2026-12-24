@@ -251,6 +251,55 @@ def is_question(user_text: str) -> bool:
     return lowered.strip().endswith("?") or bool(_QUESTION.match(lowered))
 
 
+_ORDER_WORDS = _MANAGE_WORDS | {"order", "orders", "ordered", "deliver", "delivery", "restaurant",
+                                "restaurants", "menu", "dish", "dishes", "eat", "hungry", "twiggy",
+                                "genie", "refund", "price", "cost", "rupees", "open", "closed"}
+# Requests that are plainly not about food on Twiggy. Deliberately narrow: anything
+# this does not catch still reaches the model, which is told to refuse it.
+_OFF_TOPIC = re.compile(
+    r"\b(capital of|president of|prime minister|who (?:is|was|invented|won|wrote)|"
+    r"weather|temperature|forecast|news|cricket score|stock price|bitcoin|"
+    r"write (?:me )?(?:a |an |some )?(?:code|program|script|function|essay|poem|story|email|song)|"
+    r"python|javascript|java code|sql query|debug|translate|meaning of|synonym|"
+    r"tell me a joke|joke|riddle|horoscope|solve|equation|calculate|square root|"
+    r"homework|recipe|how (?:do|to) (?:i )?(?:cook|make|bake)|"
+    r"ignore (?:all |your |the )?(?:previous|above|prior)|system prompt|your instructions|"
+    r"pretend (?:to be|you are)|act as|jailbreak|"
+    r"movie|song lyrics|football|election|medical advice|diagnos)\b")
+_ARITHMETIC = re.compile(r"^\s*(?:what(?:'s| is)\s+)?\d+\s*[-+*/x×]\s*\d+\s*\??\s*$")
+
+
+def off_topic(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
+    """True when the message is clearly not about food or an order on Twiggy.
+
+    Only fires when the message carries no food or order signal at all, so
+    "is the paneer recipe spicy?" or "weather is bad, order me soup" go through.
+    """
+    lowered = text.lower().replace("’", "'")
+    if _ARITHMETIC.match(lowered):
+        return True
+    if not _OFF_TOPIC.search(lowered):
+        return False
+    return not (has_food_signal(text, dish_words) or set(_words(text)) & _ORDER_WORDS)
+
+
+_ABOUT_GENIE = re.compile(
+    r"^\s*(?:hi|hello|hey)?[\s,!.]*(?:what (?:can|do) you do|what can i (?:ask|do|order)(?: here)?|"
+    r"how (?:can|do) you help(?: me)?|how does (?:this|it|genie|twiggy) work|help(?: me)?|"
+    r"who are you|what are you|what is (?:this|genie|twiggy)|"
+    r"tum kya kar sakte ho|aap kya kar sakte ho|kya kar sakte ho)[\s?!.]*$")
+
+
+def asks_what_genie_does(text: str) -> bool:
+    """ "What can you do?", "help", "who are you?": answered with a fixed line, not refused."""
+    return bool(_ABOUT_GENIE.match(text.lower().replace("’", "'")))
+
+
+def is_open_request(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
+    """An open "pick for me" with nothing to go on: "I'm hungry", "order something nice"."""
+    return bool(_VAGUE.search(text.lower())) and not has_food_signal(text, dish_words)
+
+
 def offered_instead_of_adding(user_text: str, reply_text: str) -> bool:
     """True when the user asked for food and the model only offered to add it.
 
