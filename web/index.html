@@ -7,8 +7,8 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=14">
-  <script type="module" src="/static/app.js?v=14"></script>
+  <link rel="stylesheet" href="/static/app.css?v=15">
+  <script type="module" src="/static/app.js?v=15"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -283,8 +283,17 @@
           <form id="composer" class="composer">
             <label class="sr-only" for="msg">Message to Genie</label>
             <textarea id="msg" rows="1" maxlength="1000" placeholder="Something spicy under ₹300, no peanuts"></textarea>
+            <div id="voice-wave" class="voice-wave" aria-hidden="true" hidden>
+              <span class="voice-dot"></span>
+              <span class="voice-bars"><span></span><span></span><span></span><span></span><span></span></span>
+              <span id="voice-timer" class="voice-timer">0:00</span>
+            </div>
+            <button type="button" id="voice-cancel" class="circle-btn voice-cancel" aria-label="Cancel voice input" title="Cancel voice input" hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
             <button type="button" id="mic" class="circle-btn mic" aria-pressed="false" aria-label="Speak your order" title="Voice input" hidden>
               <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+              <svg class="mic-stop" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
             </button>
             <button type="button" id="speak" class="circle-btn speak" aria-pressed="false" aria-label="Read aloud: off" title="Read aloud on or off" hidden>
               <svg class="speak-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" hidden>
