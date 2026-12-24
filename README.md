@@ -17,7 +17,7 @@ phase lands.
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), run against a local server, plus a rehearsal of the hidden tests with a plain outside agent on the MCP tools (see "Hidden-test rehearsal"). Not done: a run of either against the live service |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | `ARCHITECTURE.md` written and this README brought up to date. A GitHub Actions workflow runs the tests on every push and pull request. Not done: the demo video |
-| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Done: Hinglish limits and time-of-day suggestions (`get_suggestions` tool, `/api/suggestions`, shown under the chat). Not done: weather, voice, group orders |
+| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Done: Hinglish limits; suggestions for the time of day and the weather (`get_suggestions` tool, `/api/suggestions`, shown under the chat); voice input and read-aloud in the chat; group orders with a join code. Also a chat history sidebar. See "Bonus features" below for what was and was not checked |
 
 Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
@@ -25,8 +25,44 @@ first request after a quiet spell can take about a minute.
 
 How it is built and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Not there yet: the demo video, and from the bonus list weather suggestions,
-voice and group orders.
+Not there yet: the demo video.
+
+### Bonus features
+
+- **Chat history.** A sidebar on the left lists your past chats, newest first,
+  named after your first message. Click one to go back to it, "New chat" to
+  start another, × to delete one. A chat that was waiting for your yes still
+  shows its Yes and No buttons when you come back.
+- **Weather-based suggestions.** Suggestions look at the current weather in
+  your city: spicy street food when it rains, light and mild dishes when it is
+  hot, warming ones when it is cold. The weather comes from Open-Meteo (free,
+  no key), is looked up at most every 15 minutes per city, and is only a hint:
+  if the lookup fails or is slow, suggestions fall back to the time of day.
+  Set `WEATHER_API_URL=off` to turn it off.
+- **Voice.** A microphone button in the chat lets you speak your order, and
+  "Read aloud" speaks Genie's replies. Both use the browser's own speech
+  features, so the microphone button appears only in browsers that have them
+  (Chrome, Edge and Safari; not Firefox). Speech is turned into text by the
+  browser, which in Chrome means Google's service. A spoken order goes through
+  exactly the same checks as a typed one, and still needs your yes.
+- **Group orders.** One person starts a group order from a restaurant and
+  shares a six-letter code. Others join with the code and add their own
+  dishes. Each dish is checked against the diet and allergens of the person
+  who added it. Only the person who started it can review and place it, it
+  needs the same confirmation as a normal order, and it is delivered to their
+  address and counted against their budget. Group orders are on the web page
+  and its API (`/api/group...`); they are not MCP tools.
+
+What was checked for these four, all on a local server: 901 automated tests
+pass. In Chrome at 1440, 1024 and 390 px wide, the sidebar listed, reopened and
+deleted chats, and a host and a guest in two separate browsers completed one
+group order. The 40 sample intents were run twice with `gpt-5.4-mini`: 39 of 40
+(Genie described a suggestion instead of adding it; fixed), then 40 of 40, with
+0 constraint violations both times (`evals/results/run7-bonus-features`). Not
+checked: speaking into the microphone (only that the buttons appear), real
+rainy, hot or cold weather (the live lookup returned "pleasant" for all six
+cities, so those picks were tested with fixed weather), the live service, other
+browsers and real phones.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 connected with a test token and listed the 13 tools it had then (there are 14 now), and its command-line mode
@@ -476,7 +512,8 @@ twiggy/            application code
   genie_llm.py     the language model behind one small interface
   genie_routes.py  POST /api/chat
   web_routes.py    the Genie page and the live order-status feed
-web/               the landing page, sign-in and Genie chat: index.html, app.css, app.js, panels.js, dom.js
+web/               the landing page, sign-in and Genie chat: index.html, app.css, app.js, panels.js,
+                   history.js (chat list), voice.js, group.js (group orders), dom.js
 evals/             run_evals.py, rehearsal.py and results/ (the reports of each run)
 tests/             pytest suite
 data/              the dataset, as shipped

@@ -70,6 +70,14 @@ class SuggestedDish(Dish):
     restaurant_id: str
     restaurant_name: str
     cuisine: str
+    why: str = Field(description="Why it was picked: the meal, or the weather.")
+
+
+class WeatherNow(BaseModel):
+    condition: str = Field(description="rainy, hot, cold or pleasant.")
+    temperature_c: int
+    summary: str
+    city: str
 
 
 class SuggestionsResult(BaseModel):
@@ -78,6 +86,8 @@ class SuggestionsResult(BaseModel):
     greeting: str
     local_time: str = Field(description="The time in India the meal was chosen from, HH:MM.")
     city: str | None
+    weather: WeatherNow | None = Field(
+        description="Current weather in the user's city, or null when it could not be looked up.")
     suggestions: list[SuggestedDish] = Field(
         description="Dishes for this meal, already safe for this user's diet and allergens.")
     notes: list[str]

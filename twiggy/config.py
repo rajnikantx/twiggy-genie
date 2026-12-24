@@ -10,6 +10,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 #: The model Genie uses when OPENAI_MODEL is not set, so the key alone is enough.
 DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
+#: Open-Meteo: free, no key. Used only to tune suggestions.
+DEFAULT_WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,8 @@ class Settings:
     trusted_proxy_hops: int = 0
     #: Most database connections kept open at once.
     db_pool_max: int = 10
+    #: Where current weather comes from. Empty = no weather lookups (tests).
+    weather_url: str = ""
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -91,4 +95,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         port=port,
         trusted_proxy_hops=_whole(env.get("TRUSTED_PROXY_HOPS"), 0, low=0, high=5),
         db_pool_max=_whole(env.get("DB_POOL_MAX"), 10, low=1, high=50),
+        # WEATHER_API_URL=off turns weather-based suggestions off.
+        weather_url=("" if text("WEATHER_API_URL").lower() == "off"
+                     else text("WEATHER_API_URL") or DEFAULT_WEATHER_URL),
     )

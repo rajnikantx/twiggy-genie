@@ -7,8 +7,8 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=9">
-  <script type="module" src="/static/app.js?v=9"></script>
+  <link rel="stylesheet" href="/static/app.css?v=10">
+  <script type="module" src="/static/app.js?v=10"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -243,23 +243,41 @@
   </main>
 
   <main id="app" class="layout" hidden>
+    <nav id="history" class="history card" aria-label="Your chats">
+      <button type="button" id="new-chat" class="btn primary wide">+ New chat</button>
+      <h2 class="history-title">Recent chats</h2>
+      <ul id="chat-list" class="chat-list"></ul>
+      <p id="chat-list-empty" class="hint">Your past chats will appear here.</p>
+    </nav>
+    <button type="button" id="scrim" class="scrim" aria-label="Close the chat list" hidden></button>
+
     <section class="chat card" aria-label="Chat with Genie">
       <div class="chat-head">
+        <button type="button" id="history-toggle" class="btn secondary small history-toggle" aria-controls="history" aria-expanded="false">Chats</button>
         <span class="avatar" aria-hidden="true">G</span>
         <div class="chat-title"><h1>Genie</h1><p>Orders only after you say yes</p></div>
-        <button type="button" id="new-chat" class="btn secondary small">New chat</button>
+        <button type="button" id="speak" class="btn secondary small" aria-pressed="false" hidden>Read aloud: off</button>
       </div>
       <div id="messages" class="messages" aria-live="polite"></div>
       <p id="chips-label" class="chips-label"></p>
       <div id="chips" class="chips" aria-label="Ideas to try"></div>
+      <p id="voice-status" class="voice-status" role="status"></p>
       <form id="composer" class="composer">
         <label class="sr-only" for="msg">Message to Genie</label>
         <textarea id="msg" rows="1" maxlength="1000" placeholder="Try: something spicy under ₹300, no peanuts"></textarea>
+        <button type="button" id="mic" class="btn secondary mic" aria-pressed="false" aria-label="Speak your order" hidden>
+          <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+        </button>
         <button type="submit" id="send" class="btn primary">Send</button>
       </form>
     </section>
 
     <aside class="side">
+      <section class="card" aria-labelledby="group-title">
+        <h2 id="group-title">Group order</h2>
+        <div id="group"></div>
+      </section>
+
       <section class="card" aria-labelledby="cart-title">
         <h2 id="cart-title">Your cart</h2>
         <div id="cart"></div>

@@ -47,7 +47,8 @@ the dataset if needed, and loads the catalogue.
 
 ## Data model
 
-Fourteen tables, created by numbered SQL files in `twiggy/migrations/`.
+Seventeen tables, created by numbered SQL files in `twiggy/migrations/`. The
+last three (`group_orders`, `group_members`, `group_items`) hold group orders.
 
 | Table | Purpose | Notable rule |
 |---|---|---|
@@ -273,6 +274,58 @@ doors: the `get_suggestions` MCP tool, `GET /api/suggestions`, and Genie's
 answer to an open request. Restaurant opening hours are not time-based in the
 dataset (open or closed is a fixed flag), so "open" does not follow the clock.
 
+### Weather-based suggestions
+
+`weather.Weather.for_city` asks Open-Meteo for the current temperature and rain
+at the city centre and sorts it into rainy, hot, cold or pleasant (rain wins).
+`suggest` then gives up to half of its picks to the weather: a different set of
+cuisines plus a spice filter (`suggestions.WEATHER_PICKS`), through the same
+search, so diet, allergens and the city still hold. Each pick carries a `why`.
+The weather is a hint and never a dependency: the lookup has a 3 second limit,
+is cached for 15 minutes per city (2 minutes after a failure), and any failure
+returns None, which gives the plain time-of-day picks. Tests inject a fixed
+weather and never touch the network.
+
+### Chat history
+
+`conversations` gained a `title`, set once from the user's first message.
+`GET /api/chats` lists the caller's chats newest first, `GET /api/chat/{id}`
+returns one with its messages and whether an order is waiting for a yes, and
+`DELETE /api/chat/{id}` removes one. All three are scoped to the caller: another
+user's chat looks exactly like a missing one (404). Deleting a chat does not
+touch orders.
+
+### Voice
+
+Voice is in the page only (`web/voice.js`). The browser's speech recognition
+turns speech into text and that text is sent as an ordinary chat message, so
+the server cannot tell a spoken order from a typed one and applies the same
+rules, including the yes before an order. Replies can be read aloud with the
+browser's speech synthesis. The browser asks the user for microphone
+permission; the page sends no audio to Twiggy's server.
+
+### Group orders
+
+`groups.py`. A group has one host, one restaurant, a six-character join code
+and up to eight members; a user is in at most one open group at a time.
+
+- Each line belongs to the member who added it and is checked with
+  `guardrails.check_dish` against **that member's** profile, at add time and
+  again at preview and at placing.
+- Only the host previews and places. `preview_group` copies the lines into a
+  snapshot cart (status `GROUP`, never anyone's open cart) and issues a
+  confirmation id tied to a fingerprint of every member's lines.
+- `place_group` claims the confirmation with the same single SQL update a
+  normal order uses (this user's, unused, unexpired), then requires the
+  fingerprint to still match. Any join, leave or item change deletes the
+  pending confirmation, so an old preview can never place a changed order.
+- The budget and big-order second yes use the host's budget, and the order is
+  the host's: their address, their order history.
+- Join attempts are rate-limited per user, so codes cannot be guessed by trying.
+
+"Yes" for a group order is a button press by the host on the page; Genie's chat
+does not place group orders, and they are not exposed as MCP tools.
+
 "Yes" is also decided in code: the whole message must be a yes ("yes", "ok",
 "haan", "go ahead"), optionally with filler. "Yes but make it two" is an edit.
 
@@ -330,5 +383,11 @@ PostgreSQL and drive `/mcp` with the official MCP client.
 - "Your usual" relies on the model reading order history and is not tested.
 - The ETA formula and the budget acknowledgement are our assumptions.
 - A free host sleeps when idle; the first request after that is slow.
+- Voice depends on the browser: no microphone button in Firefox, and speech
+  recognition was not tested with a real voice.
+- Group orders are on the web page only (not MCP tools, not Genie's chat), the
+  panel refreshes every 5 seconds instead of live, and the bill is not split:
+  the host's order carries the whole total.
+- Weather uses the city centre, not the user's address.
 - Eval numbers are from a local server, single runs, on the 40 intents the fix
   was tuned on.

@@ -123,10 +123,22 @@ def _load(db: Any, user_id: int, conversation_id: Any) -> tuple[str, dict, list[
         return row["id"], row["state"], [dict(message) for message in history]
 
 
+TITLE_CHARS = 60
+MAX_LISTED_CHATS = 50
+
+
+def _title(text: str) -> str:
+    """A one-line name for a chat, from the user's first message."""
+    line = " ".join(text.split())
+    return line if len(line) <= TITLE_CHARS else line[:TITLE_CHARS - 1].rstrip() + "…"
+
+
 def _save(db: Any, conversation_id: str, text: str, result: TurnResult) -> None:
     with db.connection() as conn:
-        conn.execute("update conversations set state = %s, updated_at = now() where id = %s",
-                     (Jsonb(result.state), conversation_id))
+        # The first message names the chat in the history list.
+        conn.execute("update conversations set state = %s, updated_at = now(), "
+                     "title = case when title = '' then %s else title end where id = %s",
+                     (Jsonb(result.state), _title(text), conversation_id))
         conn.execute("insert into messages (conversation_id, role, content) values (%s, 'user', %s)",
                      (conversation_id, text))
         conn.execute("insert into messages (conversation_id, role, content, trace) "
@@ -212,17 +224,45 @@ async def chat(request: Request, caller: Caller = Depends(current_user),
                              headers={"X-Accel-Buffering": "no"})
 
 
+@router.get("/api/chats")
+def list_conversations(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """The caller's own past chats, most recent first. Empty chats are not listed."""
+    with request.app.state.db.connection() as conn:
+        rows = conn.execute(
+            "select id, title, updated_at from conversations "
+            "where user_id = %s and title <> '' order by updated_at desc, id desc limit %s",
+            (caller.id, MAX_LISTED_CHATS)).fetchall()
+    return {"chats": [{"conversation_id": row["id"], "title": row["title"],
+                       "updated_at": row["updated_at"].isoformat()} for row in rows]}
+
+
 @router.get("/api/chat/{conversation_id}")
 def read_conversation(conversation_id: str, request: Request,
                       caller: Caller = Depends(current_user)) -> dict:
     """The messages of one of the caller's conversations, oldest first."""
     with request.app.state.db.connection() as conn:
-        owner = conn.execute("select id from conversations where id = %s and user_id = %s",
-                             (conversation_id[:100], caller.id)).fetchone()
+        owner = conn.execute(
+            "select id, title, state from conversations where id = %s and user_id = %s",
+            (conversation_id[:100], caller.id)).fetchone()
         if owner is None:
             raise ApiError(404, "NOT_FOUND", "No such conversation for this user.")
         rows = conn.execute("select role, content, trace, at from messages "
                             "where conversation_id = %s order by id", (owner["id"],)).fetchall()
-    return {"conversation_id": owner["id"], "messages": [
-        {"role": row["role"], "content": row["content"], "trace": row["trace"],
-         "at": row["at"].isoformat()} for row in rows]}
+    return {"conversation_id": owner["id"], "title": owner["title"],
+            "awaiting_confirmation": "pending" in owner["state"],
+            "messages": [
+                {"role": row["role"], "content": row["content"], "trace": row["trace"],
+                 "at": row["at"].isoformat()} for row in rows]}
+
+
+@router.delete("/api/chat/{conversation_id}")
+def delete_conversation(conversation_id: str, request: Request,
+                        caller: Caller = Depends(current_user)) -> dict:
+    """Remove one of the caller's chats from their history. Orders are not touched."""
+    with request.app.state.db.connection() as conn:
+        gone = conn.execute(
+            "delete from conversations where id = %s and user_id = %s returning id",
+            (conversation_id[:100], caller.id)).fetchone()
+    if gone is None:   # someone else's chat looks exactly like a missing one
+        raise ApiError(404, "NOT_FOUND", "No such conversation for this user.")
+    return {"deleted": True, "conversation_id": gone["id"]}

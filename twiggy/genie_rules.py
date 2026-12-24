@@ -295,6 +295,14 @@ def asks_what_genie_does(text: str) -> bool:
     return bool(_ABOUT_GENIE.match(text.lower().replace("’", "'")))
 
 
+_IDEAS = re.compile(r"\b(suggest\w*|recommend\w*|ideas?|options?|what should i (?:eat|have|order))\b")
+
+
+def asks_for_ideas(text: str) -> bool:
+    """ "Suggest something", "any ideas?": the user wants a few options, not a cart yet."""
+    return bool(_IDEAS.search(text.lower()))
+
+
 def is_open_request(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
     """An open "pick for me" with nothing to go on: "I'm hungry", "order something nice"."""
     return bool(_VAGUE.search(text.lower())) and not has_food_signal(text, dish_words)
