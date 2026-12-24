@@ -194,6 +194,20 @@ def _items(conn: psycopg.Connection, order_id: str) -> list[dict]:
         "order by dish_id", (order_id,)).fetchall()
 
 
+def _items_by_order(conn: psycopg.Connection, order_ids: list[str]) -> dict[str, list[dict]]:
+    """Load items for many orders in a single query (avoids N+1 DB round trips)."""
+    if not order_ids:
+        return {}
+    rows = conn.execute(
+        "select order_id, dish_id, name, quantity, unit_price from order_items "
+        "where order_id = any(%s) order by order_id, dish_id",
+        (order_ids,)).fetchall()
+    grouped: dict[str, list[dict]] = {oid: [] for oid in order_ids}
+    for row in rows:
+        grouped[row["order_id"]].append(row)
+    return grouped
+
+
 def _find_order(conn: psycopg.Connection, user_id: int, order_id: Any, *,
                 lock: bool = False) -> dict:
     """One of THIS user's orders. Someone else's order looks exactly like a missing one."""
@@ -257,7 +271,8 @@ def list_orders(conn: psycopg.Connection, user_id: int, *, limit: int = 20,
     rows = conn.execute(
         f"select {_ORDER_COLUMNS} from orders where user_id = %s "
         "order by placed_at desc, id desc limit %s", (user_id, max(1, min(50, limit)))).fetchall()
-    return {"orders": [_order_view(row, _items(conn, row["id"]), now, speed) for row in rows]}
+    items_map = _items_by_order(conn, [row["id"] for row in rows])
+    return {"orders": [_order_view(row, items_map.get(row["id"], []), now, speed) for row in rows]}
 
 
 def usual_order(conn: psycopg.Connection, catalogue: Catalogue, user_id: int) -> dict | None:

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_URL = "https://api.open-meteo.com/v1/forecast"
 CACHE_SECONDS = 900          # weather is looked up at most every 15 minutes per city
 FAILURE_CACHE_SECONDS = 120  # do not hammer a service that is down
-TIMEOUT_SECONDS = 3
+TIMEOUT_SECONDS = 1.5
 HOT_FROM_C, COLD_UP_TO_C = 32, 18
 # WMO weather codes for drizzle, rain, showers and thunderstorms.
 _RAIN_CODES = set(range(51, 68)) | set(range(80, 83)) | set(range(95, 100))

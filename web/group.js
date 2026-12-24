@@ -9,10 +9,24 @@ let timer = null;
 let current = null;      // the group as the server last described it
 let menuFor = null;      // restaurant id the dish list was loaded for
 let dishes = [];
+let cachedPlaces = null; // cached restaurant list for the start-group dropdown
+let tabOpened = false;   // lazy-load start UI only when user opens the Group tab
 let pending = null;      // {confirmation_id, group} after the host's preview
 let told = "";           // the last "it was placed / cancelled" note shown
 
 export function initGroup(callbacks) { hooks = callbacks; }
+
+function ensurePolling() {
+  if (timer) return;
+  timer = setInterval(() => {
+    if (!document.hidden && !pending && current) refresh();
+  }, REFRESH_MS);
+}
+
+function stopPolling() {
+  clearInterval(timer);
+  timer = null;
+}
 
 // Fill the panel. Lists of nodes are flattened and empty entries dropped.
 function put(...children) {
@@ -20,22 +34,34 @@ function put(...children) {
 }
 
 export function stopGroup() {
-  clearInterval(timer);
-  timer = null;
+  stopPolling();
   current = null;
   pending = null;
   menuFor = null;
+  cachedPlaces = null;
+  tabOpened = false;
   $("#group").replaceChildren();
+}
+
+export async function openGroupTab() {
+  tabOpened = true;
+  if (current) {
+    ensurePolling();
+    return;
+  }
+  await refresh();
 }
 
 export async function startGroup(pendingCode = "") {
   stopGroup();
   if (pendingCode) {
+    tabOpened = true;
     try {
       const joined = await api("/api/group/join", { method: "POST", body: { code: pendingCode } });
       if (joined?.group) {
         hooks.note(`Joined group order ${joined.group.code} from ${joined.group.restaurant.name}.`);
         await show(joined.group);
+        ensurePolling();
         if (hooks.onJoin) hooks.onJoin();
       }
     } catch (error) {
@@ -43,15 +69,20 @@ export async function startGroup(pendingCode = "") {
       await refresh();
     }
   } else {
+    // Check once on load in case user is already in an active group; do not fetch
+    // restaurants or poll every 5s while not in a group.
     await refresh();
   }
-  timer = setInterval(() => { if (!document.hidden && !pending) refresh(); }, REFRESH_MS);
 }
 
 async function refresh() {
   let data;
   try { data = await api("/api/group"); } catch { return; }
-  if (data.group) return show(data.group);
+  if (data.group) {
+    ensurePolling();
+    return show(data.group);
+  }
+  stopPolling();
   current = null;
   pending = null;
   if (data.last) {
@@ -63,7 +94,7 @@ async function refresh() {
         : `${data.last.host_name} cancelled the group order.`);
     }
   }
-  await showStart();
+  if (tabOpened) await showStart();
 }
 
 async function act(work) {
@@ -82,8 +113,10 @@ async function act(work) {
 
 async function showStart() {
   if ($("#group-start")) return;   // already showing; do not wipe what the user is typing
-  let places = [];
-  try { places = (await api("/api/restaurants?limit=30&sort=rating")).restaurants; } catch { /* none */ }
+  if (!cachedPlaces) {
+    try { cachedPlaces = (await api("/api/restaurants?limit=30&sort=rating")).restaurants; } catch { cachedPlaces = []; }
+  }
+  const places = cachedPlaces;
   const pick = el("select", { id: "group-restaurant" },
     places.map((place) => el("option", { value: place.id, text: `${place.name} · ${place.cuisine}` })));
   const code = el("input", { id: "group-code", maxlength: "6", autocomplete: "off",
@@ -93,14 +126,14 @@ async function showStart() {
     el("form", { id: "group-start", onsubmit: async (event) => {
       event.preventDefault();
       const made = await act(() => api("/api/group", { method: "POST", body: { restaurant_id: pick.value } }));
-      if (made) show(made.group);
+      if (made) { ensurePolling(); show(made.group); }
     } },
       el("div", { class: "field" }, el("label", { for: "group-restaurant", text: "Restaurant" }), pick),
       el("button", { type: "submit", class: "btn primary wide", text: "Start a group order", disabled: !places.length })),
     el("form", { id: "group-join", onsubmit: async (event) => {
       event.preventDefault();
       const joined = await act(() => api("/api/group/join", { method: "POST", body: { code: code.value } }));
-      if (joined) show(joined.group);
+      if (joined) { ensurePolling(); show(joined.group); }
     } },
       el("div", { class: "field" }, el("label", { for: "group-code", text: "Have a code?" }), code),
       el("button", { type: "submit", class: "btn secondary wide", text: "Join with code" })),

@@ -3,10 +3,10 @@ import { $, el, api, streamChat, rupees } from "./dom.js";
 import {
   TOOL_LABELS, renderReplyBody, addStep, finishStep, answerButtons, previewCard,
 } from "./chat_render.js";
-import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders } from "./panels.js";
+import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders, clearOrdersCache } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
-import { initGroup, startGroup, stopGroup } from "./group.js";
+import { initGroup, startGroup, stopGroup, openGroupTab } from "./group.js";
 
 const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
 const CONVERSATION_KEY = "twiggy.conversation";
@@ -69,7 +69,7 @@ function setSideTab(tab) {
 }
 
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
-$("#tab-group").addEventListener("click", () => setSideTab("group"));
+$("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
 $("#nav-profile").addEventListener("click", () => setPanel("profile"));
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
 $("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
@@ -328,13 +328,15 @@ async function enter(account) {
   setPanel("chat");
   setSideTab("cart");
   fillProfile(account.profile);
-  await restoreConversation(userName);
-  refreshHistory();
-  refreshCart();
-  resumeOrder();
   const pendingGroup = sessionStorage.getItem(GROUP_CODE_KEY) || "";
   sessionStorage.removeItem(GROUP_CODE_KEY);
-  startGroup(pendingGroup);
+  await Promise.allSettled([
+    restoreConversation(userName),
+    refreshHistory(),
+    refreshCart(),
+    resumeOrder(),
+    startGroup(pendingGroup),
+  ]);
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
   sessionStorage.removeItem(IDEA_KEY);
@@ -384,6 +386,7 @@ $("#logout").addEventListener("click", async () => {
   stopSpeaking();
   stopGroup();
   clearHistory();
+  clearOrdersCache();
   showLanding();
 });
 

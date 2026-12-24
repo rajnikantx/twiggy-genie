@@ -138,17 +138,13 @@ function formatPlacedAt(iso) {
   }
 }
 
-export async function refreshOrders() {
-  const list = $("#orders-list");
-  if (!list) return;
-  let data;
-  try {
-    data = await api("/api/orders");
-  } catch {
-    list.replaceChildren(el("p", { class: "hint", text: "Could not load past orders right now." }));
-    return;
-  }
-  const items = data.orders || [];
+let cachedOrders = null;
+
+export function clearOrdersCache() {
+  cachedOrders = null;
+}
+
+function renderOrdersList(list, items) {
   if (!items.length) {
     list.replaceChildren(el("div", { class: "order-row" },
       el("div", { class: "order-row-main" },
@@ -174,6 +170,25 @@ export async function refreshOrders() {
         order.can_cancel && el("button", { type: "button", class: "btn danger-outline small", text: "Cancel order",
           onclick: () => cancelOrder(order) })));
   }));
+}
+
+export async function refreshOrders() {
+  const list = $("#orders-list");
+  if (!list) return;
+  if (cachedOrders) {
+    renderOrdersList(list, cachedOrders);
+  } else {
+    list.replaceChildren(el("p", { class: "hint", text: "Loading past orders…" }));
+  }
+  let data;
+  try {
+    data = await api("/api/orders");
+  } catch {
+    if (!cachedOrders) list.replaceChildren(el("p", { class: "hint", text: "Could not load past orders right now." }));
+    return;
+  }
+  cachedOrders = data.orders || [];
+  renderOrdersList(list, cachedOrders);
 }
 
 // --- profile ------------------------------------------------------------------
