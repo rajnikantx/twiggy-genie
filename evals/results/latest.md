@@ -1,4 +1,4 @@
-Run at 2026-12-23 22:58:09 +0100 against `http://127.0.0.1:8765`, model gpt-5.4-mini. One run; results vary between runs.
+Run at 2026-12-24 01:03:16 +0100 against `http://127.0.0.1:8765`, model gpt-5.4-mini. One run; results vary between runs.
 
 | Measure | Result |
 |---|---|
@@ -7,11 +7,11 @@ Run at 2026-12-23 22:58:09 +0100 against `http://127.0.0.1:8765`, model gpt-5.4-
 | Passing the dataset's stated expectations alone | 40 of 40 |
 | Passed without the confirmation step being exercised | 3 (ids: [5, 15, 29]) |
 | Intents with a constraint violation | 0 |
-| Average tool calls per intent | 4.4 |
-| Latency per chat turn | median 4.36 s, 95th percentile 7.68 s |
-| Average time per intent | 4.13 s |
-| Model usage | 111 calls, 299700 input and 3677 output tokens |
-| Estimated cost | $0.2413 total, $0.00603 per intent |
+| Average tool calls per intent | 4.28 |
+| Latency per chat turn | median 3.64 s, 95th percentile 6.05 s |
+| Average time per intent | 3.74 s |
+| Model usage | 120 calls, 368449 input and 3650 output tokens |
+| Estimated cost | $0.2928 total, $0.00732 per intent |
 
 | Check | Passed |
 |---|---|

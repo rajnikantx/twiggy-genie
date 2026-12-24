@@ -202,18 +202,40 @@ them.
 
 ### How Genie decides to ask or act
 
-In code (`genie_rules.clarifying_question`), not by the model. Genie asks one
-question, and never two in a row, in exactly two cases, both where any action
-would be a guess:
+In code (`genie_rules.clarifying_question`), not by the model. Code asks one
+fixed question, and never two in a row, in exactly two cases, both where any
+action would be a guess:
 
-- the message refers to something that is not there ("make it two" with an
-  empty cart and no past order);
-- the message says nothing about food ("order something nice"). A food signal
-  is a known food word, a word from the menu, a price or time limit, an
-  allergen, or "from <restaurant>".
+- the message only makes sense with a cart or a past order and there is none
+  ("make it two", "remove the dosa", "the usual"). Naming the dish makes it a
+  new request: "add one more dosa" is acted on;
+- the message is an open "pick for me" ("something", "anything", "I'm hungry",
+  "kuch") with no food signal. A food signal is a known food word, a word from
+  the menu, a price or time limit, an allergen, or "from <restaurant>".
 
-Otherwise it acts, because nothing is ordered without the preview and a yes.
-All 40 sample intents ask exactly when the dataset says they should.
+Everything else goes to the model, because nothing is ordered without the
+preview and a yes. All 40 sample intents ask exactly when the dataset says they
+should.
+
+The first version of this rule was blunter: any message without a food word
+got the fixed question. Running everyday messages through it showed that
+greetings, questions ("which restaurants are open?"), dishes outside the word
+list ("a coffee") and "add one more dosa" were all met with a canned question.
+The rule was narrowed to the two cases above, and the model's instructions now
+say to answer greetings and questions without changing the cart.
+
+Code also checks the model's finished reply, at most once per turn
+(`genie.run_turn`):
+
+- The user asked for food, the model searched or read a menu, and the cart did
+  not change. Code sends it back: add a matching dish, or say plainly that none
+  exists. A message that is a question (`genie_rules.is_question`) is exempt,
+  so "what desserts are there?" is answered and not turned into a cart.
+- The reply says the cart changed (`genie_rules.claims_cart_change`) but no
+  cart call succeeded. Code sends it back with the failure code. If the claim
+  is still untrue at the end of the turn, the user sees a fixed apology and
+  never the false claim. This came from a real run: "Done, I updated it to 2"
+  after `update_cart_item` had failed with `NOT_IN_CART`.
 
 "Yes" is also decided in code: the whole message must be a yes ("yes", "ok",
 "haan", "go ahead"), optionally with filler. "Yes but make it two" is an edit.
@@ -266,8 +288,9 @@ PostgreSQL and drive `/mcp` with the official MCP client.
 
 - An outside agent can place an order without asking a human; see above.
 - Rate limits are kept in memory, so they reset on restart and are per process.
-- Hinglish price limits ("250 ke andar") are followed by the model but not
-  enforced in code; English ones are.
+- Price and time limits are read in code for English and a few Hinglish forms
+  ("250 ke andar", "200 tak", "30 minute mein"). Other phrasings are left to
+  the model.
 - "Your usual" relies on the model reading order history and is not tested.
 - The ETA formula and the budget acknowledgement are our assumptions.
 - A free host sleeps when idle; the first request after that is slow.

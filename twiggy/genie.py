@@ -40,6 +40,11 @@ SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant.
 - Use the tools to find dishes. Never invent a dish, a price or an id.
 - Search results already respect the user's diet and allergens. If a tool refuses a dish, \
 do not try it again; choose another.
+- Every dish a search returns is allowed for this user: for a Jain user they are all \
+Jain-friendly, for a vegetarian all vegetarian, and none contain their allergens. So a request \
+that only names a diet or an allergen ("jain food, gluten free", "something vegetarian") means: \
+search without putting the diet in the query, then add the best-rated dish. Never say a dish \
+is "not marked" Jain or vegetarian.
 - If nothing fits, say so plainly and offer the closest option from the tool's notes. Never \
 relax the diet or an allergen to make something fit.
 - When the user asks for food, act: pick the best-rated match that fits and add it to the \
@@ -48,6 +53,14 @@ it afterwards. Only describe options without adding when the user is clearly jus
 question ("what desserts are there?").
 - Quantity: add one unless the user asks for more. "for two", "for 3 people" or "two biryanis" \
 means that many.
+- "One more dosa" or "another biryani" names a dish: if it is already in the cart, raise its \
+quantity by one; if the cart is empty, simply add one of the best-rated match. Never reply \
+that the cart is empty when the user has named what they want.
+- Work out what the user wants before acting. A greeting, thanks or "what can you do?" gets a \
+short friendly answer and no tool calls. A question ("which restaurants are open?", "is it \
+spicy?", "what did I order last time?") gets an answer from the tools without changing the \
+cart. If a request is genuinely unclear, ask one short question instead of guessing.
+- If the user asks for a dish or drink Twiggy does not have, say so and offer the closest thing.
 - You cannot place orders and you must not ask for confirmation. After you change the cart, \
 Twiggy shows the user the cart preview and asks for their yes.
 - For "the usual" or "same again", look at get_order_history.
@@ -159,6 +172,10 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             return done("Okay, I haven't ordered anything. Your cart is still there if you "
                         "want to change it.", "declined")
         # Anything else is a new request: the old preview no longer counts.
+    elif rules.is_no(text) and not rules.clarifying_question(
+            text, cart_is_empty=False, has_past_orders=True) and "cancel" not in text.lower():
+        # A plain "no" / "no thanks" with nothing waiting: nothing to do, nothing to ask.
+        return done("No problem. Tell me whenever you'd like to order something.", "message")
 
     # --- 2. ask one question instead of guessing ------------------------------
     if not asked_last_time and not rules.is_yes(text):
@@ -192,7 +209,8 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
     messages = [{"role": "system", "content": system},
                 *history[-HISTORY_MESSAGES:], {"role": "user", "content": text}]
     result = TurnResult(reply="", kind="message", state=state, trace=turn.trace)
-    cart_changed = wants_checkout = False
+    cart_changed = wants_checkout = looked = nudged = False
+    cart_error = ""
     fixes = 0
     reply_text = ""
     while result.model_calls < MAX_STEPS:
@@ -225,6 +243,9 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
                 else:
                     ok, data = await turn.call(call.name, call.arguments)
                     cart_changed = cart_changed or (ok and call.name in CART_TOOLS)
+                    if not ok and call.name in CART_TOOLS:
+                        cart_error = str(data.get("code", "an error"))
+                    looked = looked or call.name in ("search_restaurants", "get_menu")
                     content = rules.strip_descriptions(data) if ok else {"error": data}
                 messages.append({"role": "tool", "tool_call_id": call.id,
                                  "content": json.dumps(content, ensure_ascii=False)[:MAX_RESULT_CHARS]})
@@ -239,8 +260,32 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
                 messages.append({"role": "user", "content": "[Twiggy check] " + " ".join(problems)
                                  + " Change the cart so it fits, or say that nothing fits."})
                 continue
+        # The model says it changed the cart, but no cart call succeeded. Tell it once.
+        if not cart_changed and not nudged and rules.claims_cart_change(reply_text):
+            nudged = True
+            messages.append({"role": "assistant", "content": reply.text or ""})
+            messages.append({"role": "user", "content":
+                             "[Twiggy check] The cart has NOT changed in this turn"
+                             + (f" (the cart call failed: {cart_error})" if cart_error else "")
+                             + ". Call view_cart to get the right dish_id, then make the change "
+                               "with the tools. If it cannot be done, say so plainly."})
+            continue
+        # The user asked for food and the model looked, then only offered or listed
+        # dishes without adding one. Tell it once to act.
+        if looked and not cart_changed and not nudged and not rules.is_question(text):
+            nudged = True
+            messages.append({"role": "assistant", "content": reply.text or ""})
+            messages.append({"role": "user", "content":
+                             "[Twiggy check] The user asked for food. If a dish that matches what "
+                             "they asked for exists, add it to the cart now instead of offering. "
+                             "If none exists, say so plainly and do not add a substitute."})
+            continue
         break
 
+    if not cart_changed and rules.claims_cart_change(reply_text):
+        # Never pass on a claim that is not true.
+        reply_text = ("Sorry, I couldn't make that change to your cart. "
+                      "Could you tell me again what you'd like?")
     if cart_changed or wants_checkout:
         ok, cart = await turn.call("view_cart")
         if ok and not cart["is_empty"]:

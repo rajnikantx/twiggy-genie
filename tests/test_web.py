@@ -82,6 +82,35 @@ def test_the_page_is_laid_out_for_phones_and_touch():
     assert re.search(r"\.chip \{[^}]*min-height: 44px", css)
 
 
+def test_the_landing_page_leads_to_sign_up_and_explains_the_product():
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    script = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    # Three screens; the script shows exactly one of them.
+    for screen in ('<main id="landing"', '<main id="auth"', '<main id="app"'):
+        assert html.count(screen) == 1, screen
+    assert 'for (const name of ["landing", "auth", "app"])' in script
+    landing = html.split('<main id="landing"')[1].split("</main>")[0]
+    assert landing.count("<h1") == 1
+    for anchor in ("how", "safety", "assistants"):                # the top-bar links have targets
+        assert f'href="#{anchor}"' in html and f'id="{anchor}"' in landing
+    assert 'data-auth="signup"' in landing and 'data-auth="login"' in landing
+    assert landing.count("data-idea=") == 3
+    for tool in ("search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order",
+                 "place_order", "track_order", "cancel_order"):
+        assert f"<li>{tool}</li>" in landing
+    assert "/api/eval/token" in landing and "no real food is delivered" in landing
+    # The sample chat is a picture: hidden from screen readers and holds no real controls.
+    demo = landing.split('<div class="demo"')[1].split("</section>")[0]
+    assert landing.count('<div class="demo" aria-hidden="true">') == 1 and "<button" not in demo
+
+
+def test_the_landing_and_sign_in_pages_stay_light_and_the_app_keeps_its_dark_scheme():
+    script = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'document.documentElement.dataset.theme = inApp ? theme : "light"' in script
+    css = (WEB_DIR / "app.css").read_text(encoding="utf-8")
+    assert 'body:not([data-view="app"]) .only-app { display: none; }' in css
+
+
 def test_unknown_paths_and_files_outside_the_web_folder_are_not_served(client):
     for path in ("/static/nope.js", "/static/../twiggy/config.py", "/static/%2e%2e/README.md",
                  "/static/..%2f.env.example", "/nope"):

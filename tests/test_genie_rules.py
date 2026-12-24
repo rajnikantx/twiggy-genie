@@ -108,8 +108,31 @@ def test_a_reference_needs_something_to_refer_to():
     assert ask("same again", has_past_orders=True) is None
 
 
+@pytest.mark.parametrize("text", [
+    "hi", "hello genie", "thanks", "what can you do?", "help", "show me restaurants near me",
+    "which restaurants are open?", "order me a coffee", "how long will delivery take?",
+    "what did I order last time?", "repeat my last order", "no onion no garlic",
+    "kuch meetha chahiye", "something quick", "250 ke andar kuch", "I changed my mind",
+    "add one more dosa", "another biryani please", "two more rasgullas",
+])
+def test_ordinary_messages_are_not_met_with_a_canned_question(text):
+    # These used to get "What are you in the mood for?" or "Your cart is empty".
+    assert ask(text) is None, text
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("250 ke andar kuch spicy", (250, None)), ("200 rupees tak", (200, None)),
+    ("₹300 se kam", (300, None)), ("30 minute mein biryani", (None, 30)),
+    ("biryani 30 minute ke andar, 400 tak", (400, 30)), ("2 dosa chahiye", (None, None)),
+])
+def test_hinglish_limits_are_read_in_code(text, expected):
+    found = extract_constraints(text)
+    assert (found.max_total, found.max_eta_minutes) == expected
+
+
 @pytest.mark.parametrize("text", ["something nice", "order something", "I'm hungry", "surprise me",
-                                  "hi", "get me anything good"])
+                                  "kuch accha khila do", "bhook lagi hai", "recommend something",
+                                  "get me anything good"])
 def test_a_request_with_no_food_in_it_gets_one_question(text):
     assert "in the mood" in ask(text)
 
@@ -128,7 +151,12 @@ def test_words_from_the_menu_count_as_food():
     for text in ("rasmalai", "two rasmalais please", "veg manchurian"):
         assert clarifying_question(text, cart_is_empty=True, has_past_orders=False,
                                    dish_words=menu_words) is None
-    assert "in the mood" in ask("rasmalai")          # unknown without the menu
+    # A bare word we do not know goes to the model, which can say Twiggy has no such dish.
+    assert ask("rasmalai") is None
+    # A menu word turns an open "something ..." request into one that can be acted on.
+    assert "in the mood" in ask("something with rasmalai")
+    assert clarifying_question("something with rasmalai", cart_is_empty=True,
+                               has_past_orders=False, dish_words=menu_words) is None
     assert "in the mood" in clarifying_question(
         "something nice", cart_is_empty=True, has_past_orders=False, dish_words=menu_words)
 

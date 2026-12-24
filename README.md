@@ -211,11 +211,21 @@ model:
 - **A pending preview is voided** by any message that is not a yes or a no.
 - **Big orders.** Above Rs 2,000 or above the user's budget, Genie asks a
   second time before placing.
-- **Ask or act.** Genie asks one question, and never two in a row, in two
-  cases: the message says nothing about food ("order something nice"), or it
-  refers to something that is not there ("make it two" with an empty cart and
-  no past order). Otherwise it acts, because the preview is the safety net.
-- **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts") are
+- **Ask or act.** Code asks one fixed question, and never two in a row, in two
+  cases: an open "pick for me" with nothing to go on ("order something nice",
+  "I'm hungry"), or an edit with nothing to edit ("make it two" with an empty
+  cart and no past order). Everything else goes to the model: greetings and
+  questions are answered, a named dish is acted on ("add one more dosa"), and
+  the preview stays the safety net.
+- **Two checks on the model's reply**, each used at most once per turn. If the
+  user asked for food and the model looked it up but added nothing, code sends
+  it back to add a matching dish or say plainly that none exists (questions are
+  left alone). If the reply says the cart changed although no cart call
+  succeeded, code sends it back to make the change; if the claim is still
+  untrue, the user gets "Sorry, I couldn't make that change to your cart"
+  instead of the false claim.
+- **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts", and
+  Hinglish forms such as "250 ke andar" or "30 minute mein") are
   remembered for the conversation and can only get tighter. A cart that breaks
   one is sent back to the model to fix and is not previewed until it fits.
 - **The preview text** is built from the cart data, not written by the model.
@@ -265,6 +275,18 @@ showing the cart preview, and one failed because "chicken biryani for two"
 added one biryani. Genie's instructions now say to add the best match when the
 user asks for food, and that "for two" is a quantity. Runs 2 and 3 passed all
 40. The full reports are in `evals/results/`.
+
+**After the intent fix.** The ask-or-act rule was later narrowed (see "Ask or
+act" above), and the 40 intents were run again five times on a local server
+with `gpt-5.4-mini`. The first four runs scored 39 of 40 with 0 constraint
+violations; the failure was always "jain food, gluten free", where Genie
+searched and then listed dishes, or said none was "marked Jain", instead of
+adding one. Search results are already filtered by the user's diet, and the
+model was not told that plainly. Its instructions now say so, and code sends a
+turn back once when food was asked for, looked up and not added. The fifth run
+scored 40 of 40 with 0 violations (median 3.6 s per turn, $0.0073 per intent).
+That is one run; `run4-intent-fix` (39 of 40) and `run5-diet-note` (40 of 40)
+are kept in `evals/results/`.
 
 Read these numbers with care:
 
@@ -440,7 +462,7 @@ twiggy/            application code
   genie_llm.py     the language model behind one small interface
   genie_routes.py  POST /api/chat
   web_routes.py    the Genie page and the live order-status feed
-web/               the Genie page: index.html, app.css, app.js, panels.js, dom.js
+web/               the landing page, sign-in and Genie chat: index.html, app.css, app.js, panels.js, dom.js
 evals/             run_evals.py, rehearsal.py and results/ (the reports of each run)
 tests/             pytest suite
 data/              the dataset, as shipped
