@@ -209,7 +209,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
 
     # --- catalogue -----------------------------------------------------------
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Search restaurants", annotations=read_only)
     async def search_restaurants(
         ctx: Context,
         city: Annotated[str | None, Field(
@@ -254,7 +254,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
                 limit=limit)
         return await _run(ctx, "search_restaurants", SearchResult, work)
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Get restaurant menu", annotations=read_only)
     async def get_menu(
         ctx: Context,
         restaurant_id: Annotated[str, Field(
@@ -278,7 +278,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
 
     # --- cart ----------------------------------------------------------------
 
-    @server.tool(annotations=changes_cart)
+    @server.tool(title="Add dish to cart", annotations=changes_cart)
     async def add_to_cart(
         ctx: Context,
         dish_id: Annotated[str, Field(description="Dish id, e.g. D0001.")],
@@ -298,7 +298,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
                 conn, state.catalogue, user_id, dish_id, quantity, replace_cart=replace_cart))
         return await _run(ctx, "add_to_cart", CartResult, work)
 
-    @server.tool(annotations=changes_cart)
+    @server.tool(title="Update cart item quantity", annotations=changes_cart)
     async def update_cart_item(
         ctx: Context,
         dish_id: Annotated[str, Field(description="A dish already in the cart.")],
@@ -310,7 +310,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
                 conn, state.catalogue, user_id, dish_id, quantity))
         return await _run(ctx, "update_cart_item", CartResult, work)
 
-    @server.tool(annotations=removes)
+    @server.tool(title="Remove dish from cart", annotations=removes)
     async def remove_from_cart(
         ctx: Context,
         dish_id: Annotated[str, Field(description="A dish already in the cart.")],
@@ -320,14 +320,14 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
             return _cart_next_step(carts.remove_from_cart(conn, state.catalogue, user_id, dish_id))
         return await _run(ctx, "remove_from_cart", CartResult, work)
 
-    @server.tool(annotations=removes)
+    @server.tool(title="Clear cart", annotations=removes)
     async def clear_cart(ctx: Context) -> CartResult:
         """Empty the user's cart."""
         def work(conn: psycopg.Connection, user_id: int) -> dict:
             return _cart_next_step(carts.clear_cart(conn, state.catalogue, user_id))
         return await _run(ctx, "clear_cart", CartResult, work)
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="View cart", annotations=read_only)
     async def view_cart(ctx: Context) -> CartResult:
         """The user's current cart: items, total, delivery time and any warnings."""
         def work(conn: psycopg.Connection, user_id: int) -> dict:
@@ -336,7 +336,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
 
     # --- orders --------------------------------------------------------------
 
-    @server.tool(annotations=changes_cart)
+    @server.tool(title="Preview order", annotations=changes_cart)
     async def preview_order(ctx: Context) -> PreviewResult:
         """Check the cart and get a confirmation_id for it. Orders nothing.
 
@@ -348,7 +348,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
             return orders.preview_order(conn, state.catalogue, user_id)
         return await _run(ctx, "preview_order", PreviewResult, work)
 
-    @server.tool(annotations=types.ToolAnnotations(
+    @server.tool(title="Place order", annotations=types.ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False))
     async def place_order(
         ctx: Context,
@@ -370,7 +370,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
                 acknowledge_high_value=acknowledge_high_value, speed=_speed())
         return await _run(ctx, "place_order", OrderResult, work)
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Track order", annotations=read_only)
     async def track_order(
         ctx: Context,
         order_id: Annotated[str | None, Field(
@@ -381,7 +381,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
             return orders.track_order(conn, user_id, order_id, speed=_speed())
         return await _run(ctx, "track_order", OrderResult, work)
 
-    @server.tool(annotations=removes)
+    @server.tool(title="Cancel order", annotations=removes)
     async def cancel_order(
         ctx: Context,
         order_id: Annotated[str, Field(description="The order to cancel.")],
@@ -391,7 +391,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
             return orders.cancel_order(conn, user_id, order_id, speed=_speed())
         return await _run(ctx, "cancel_order", OrderResult, work)
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Get order history", annotations=read_only)
     async def get_order_history(
         ctx: Context,
         limit: Annotated[int, Field(ge=1, le=50, description="How many orders.")] = 10,
@@ -401,7 +401,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
             return orders.list_orders(conn, user_id, limit=limit, speed=_speed())
         return await _run(ctx, "get_order_history", OrderHistoryResult, work)
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Get meal suggestions", annotations=read_only)
     async def get_suggestions(
         ctx: Context,
         meal: Annotated[str | None, Field(
@@ -422,7 +422,7 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
 
     # --- profile -------------------------------------------------------------
 
-    @server.tool(annotations=read_only)
+    @server.tool(title="Get user profile", annotations=read_only)
     async def get_profile(ctx: Context) -> ProfileResult:
         """The user's diet, allergens, city, address and budget. Read-only: the
         rules that follow from it are enforced by the server on every call."""
