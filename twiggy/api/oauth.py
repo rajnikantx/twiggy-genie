@@ -9,7 +9,7 @@ import secrets
 from typing import Any
 from urllib.parse import urlencode
 
-import httpx
+import httpx2
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
@@ -56,7 +56,7 @@ async def _default_google_exchange(
     code: str, code_verifier: str, redirect_uri: str, settings: Settings,
 ) -> dict[str, Any]:
     """Exchange Google's authorization code for verified user identity."""
-    async with httpx.AsyncClient(timeout=10.0) as http:
+    async with httpx2.AsyncClient(timeout=10.0) as http:
         token_resp = await http.post(
             GOOGLE_TOKEN_URL,
             data={
