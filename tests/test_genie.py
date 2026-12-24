@@ -204,12 +204,15 @@ def test_a_no_at_the_second_question_orders_nothing(genie, db):
 # --- ask or act --------------------------------------------------------------------
 
 def test_a_vague_request_gets_one_question_and_never_two_in_a_row(genie, db):
-    chat = genie(calls(("search_restaurants", {})), say("How about a dosa?"))
+    chat = genie(calls(("search_restaurants", {})), say("How about a dosa?"),
+                 say("Nothing fits right now."))
     first = chat.send("order something nice")
     assert first["kind"] == "question" and first["trace"] == []
     assert chat.script.seen == [] and chat.cart()["is_empty"]      # asked instead of acting
     second = chat.send("anything, you choose")
-    assert second["kind"] == "message" and len(chat.script.seen) == 2
+    # No second question: the model is called, and told once to add rather than list.
+    assert second["kind"] == "message" and len(chat.script.seen) == 3
+    assert second["reply"] == "Nothing fits right now."
 
 
 def test_make_it_two_with_nothing_to_change_is_a_question(genie, db):
@@ -267,10 +270,26 @@ def test_restaurant_descriptions_are_removed_before_the_model_reads_a_result(gen
 
 def test_a_request_naming_a_dish_in_the_plural_is_acted_on_not_questioned(genie, db):
     chat = genie(calls(("add_to_cart", {"dish_id": "D0001", "quantity": 2})), say("Added two."),
-                 calls(("search_restaurants", {"query": "rasmalai"})), say("Here is rasmalai."))
+                 calls(("search_restaurants", {"query": "rasmalai"})), say("Here is rasmalai."),
+                 say("No rasmalai is open near you."))
     assert chat.send("2 masala dosas please")["kind"] == "preview"
-    # "rasmalai" is not in the built-in food words; it is known from the menu.
-    assert chat.send("rasmalai")["kind"] == "message" and len(chat.script.seen) == 4
+    # "rasmalai" is not in the built-in food words; it goes to the model, not to a canned question.
+    assert chat.send("rasmalai")["kind"] == "message" and len(chat.script.seen) == 5
+
+
+def test_a_request_answered_with_a_list_is_sent_back_once_to_add_a_dish(genie, db):
+    chat = genie(calls(("search_restaurants", {})), say("Closest picks are Idli Sambar or Millet Khichdi."),
+                 calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa."))
+    reply = chat.send("jain food, gluten free")
+    assert reply["kind"] == "preview" and not chat.cart()["is_empty"]
+    told = [m["content"] for m in chat.script.seen[2]["messages"] if m["role"] == "user"][-1]
+    assert told.startswith("[Twiggy check] The user asked for food")
+
+
+def test_a_question_that_was_looked_up_is_answered_and_not_turned_into_a_cart(genie, db):
+    chat = genie(calls(("search_restaurants", {})), say("There is rasmalai and gulab jamun."))
+    reply = chat.send("what desserts are there?")
+    assert reply["kind"] == "message" and len(chat.script.seen) == 2 and chat.cart()["is_empty"]
 
 
 # --- failure and ownership ----------------------------------------------------------
@@ -349,3 +368,84 @@ def test_the_reply_can_be_streamed_with_the_tool_trace(genie, db):
     assert final["kind"] == "preview" and "Total: ₹343" in final["reply"]
     assert final["usage"] == {"model": "scripted", "model_calls": 2, "prompt_tokens": 150,
                               "completion_tokens": 15}
+
+
+# --- understanding what the user wants ----------------------------------------------
+
+@pytest.mark.parametrize("message", ["hi", "thanks", "what can you do?",
+                                     "which restaurants are open?", "order me a coffee"])
+def test_greetings_questions_and_unknown_dishes_reach_the_model_not_a_canned_question(genie, message):
+    chat = genie(say("Happy to help."))
+    reply = chat.send(message)
+    assert reply["kind"] == "message" and reply["reply"] == "Happy to help."
+    assert len(chat.script.seen) == 1                     # the model answered
+    assert chat.script.seen[0]["messages"][-1] == {"role": "user", "content": message}
+
+
+def test_naming_a_dish_with_one_more_is_a_new_request_even_with_an_empty_cart(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa."))
+    reply = chat.send("add one more dosa")
+    assert reply["kind"] == "preview" and "1 x Mysore Masala Dosa" in reply["reply"]
+    assert orders(db) == []
+
+
+def test_a_plain_no_with_nothing_waiting_gets_a_short_answer_and_no_question(genie, db):
+    chat = genie()
+    reply = chat.send("no thanks")
+    assert reply["kind"] == "message" and reply["reply"].startswith("No problem")
+    assert chat.script.seen == [] and reply["trace"] == [] and orders(db) == []
+
+
+def test_a_hinglish_price_limit_is_enforced_before_the_preview(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Dosa add kar diya, ₹343."),
+                 say("Yahi sabse paas hai."), say("Kuch fit nahi hua."))
+    reply = chat.send("ek dosa 300 ke andar")
+    assert reply["kind"] == "message" and reply["awaiting_confirmation"] is False
+    assert "above the ₹300" in reply["reply"] and "Shall I place" not in reply["reply"]
+    assert "total at most ₹300" in chat.script.seen[0]["messages"][0]["content"]
+    assert orders(db) == []
+
+
+def test_a_model_that_only_offers_to_add_a_dish_is_told_once_to_add_it(genie, db):
+    chat = genie(calls(("search_restaurants", {"query": "idli"})),
+                 say("Best fit is Idli Sambar. I can add the top-rated option now."),
+                 calls(("add_to_cart", {"dish_id": "D0005"})), say("Added Idli Sambar."))
+    reply = chat.send("jain food, gluten free")
+    assert reply["kind"] == "preview" and "1 x Idli Sambar" in reply["reply"]
+    nudge = [m["content"] for m in chat.script.seen[2]["messages"] if m["role"] == "user"][-1]
+    assert nudge.startswith("[Twiggy check] The user asked for food.")
+    assert orders(db) == []
+
+
+def test_the_nudge_happens_once_and_never_for_a_question(genie, db):
+    stubborn = genie(calls(("search_restaurants", {"query": "idli"})),
+                     say("I can add Idli Sambar if you want."), say("Shall I add it?"))
+    reply = stubborn.send("jain food, gluten free")
+    assert reply["kind"] == "message" and reply["reply"] == "Shall I add it?"
+    assert len(stubborn.script.seen) == 3 and stubborn.cart()["is_empty"]
+
+    asking = genie(calls(("search_restaurants", {"cuisine": "Desserts"})),
+                   say("There is Rasmalai and Gulab Jamun. I can add one if you want."))
+    reply = asking.send("what desserts are there?")
+    assert reply["kind"] == "message" and len(asking.script.seen) == 2    # answered, not nudged
+    assert asking.cart()["is_empty"]
+
+
+def test_a_reply_that_claims_a_cart_change_that_failed_is_sent_back_and_fixed(genie, db):
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."),
+                 calls(("update_cart_item", {"dish_id": "D0005", "quantity": 2})),   # wrong dish
+                 say("Done — I updated it to 2."),
+                 calls(("update_cart_item", {"dish_id": "D0001", "quantity": 2})), say("Now two."))
+    chat.send("a masala dosa please")
+    reply = chat.send("make it two")
+    assert reply["kind"] == "preview" and "2 x Mysore Masala Dosa: ₹686" in reply["reply"]
+    told = [m["content"] for m in chat.script.seen[4]["messages"] if m["role"] == "user"][-1]
+    assert told.startswith("[Twiggy check] The cart has NOT changed") and "NOT_IN_CART" in told
+
+
+def test_a_false_claim_never_reaches_the_user(genie, db):
+    chat = genie(say("Done — I've added it to your cart."), say("Yes, it is added!"))
+    reply = chat.send("a masala dosa please")
+    assert reply["kind"] == "message" and reply["reply"].startswith("Sorry, I couldn't make that change")
+    assert "added" not in reply["reply"].lower()
+    assert len(chat.script.seen) == 2 and chat.cart()["is_empty"] and orders(db) == []

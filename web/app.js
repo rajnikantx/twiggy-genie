@@ -19,17 +19,29 @@ let busy = false;
 
 // --- theme ----------------------------------------------------------------------
 
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
+// The landing and sign-in pages are always light; the dark scheme is for the app.
+let theme = localStorage.getItem("twiggy.theme")
+  || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+function applyTheme() {
+  const inApp = document.body.dataset.view === "app";
+  document.documentElement.dataset.theme = inApp ? theme : "light";
   $("#theme").textContent = theme === "dark" ? "Light" : "Dark";
 }
-applyTheme(localStorage.getItem("twiggy.theme")
-  || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 $("#theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  localStorage.setItem("twiggy.theme", next);
-  applyTheme(next);
+  theme = theme === "dark" ? "light" : "dark";
+  localStorage.setItem("twiggy.theme", theme);
+  applyTheme();
 });
+
+// --- which screen is showing ------------------------------------------------------
+
+function setView(view) {
+  document.body.dataset.view = view;
+  for (const name of ["landing", "auth", "app"]) $("#" + name).hidden = name !== view;
+  applyTheme();
+  window.scrollTo(0, 0);
+}
 
 // --- chat -----------------------------------------------------------------------
 
@@ -201,6 +213,10 @@ function setMode(next) {
   mode = next;
   const signup = mode === "signup";
   for (const node of document.querySelectorAll(".signup-only")) node.hidden = !signup;
+  $("#auth-title").textContent = signup ? "Create your account" : "Welcome back";
+  $("#auth-lead").textContent = signup
+    ? "Tell Genie your diet and city once. It remembers them for every order."
+    : "Log in to order with Genie.";
   $("#auth-submit").textContent = signup ? "Create account" : "Log in";
   $("#switch-text").textContent = signup ? "Already have an account?" : "New to Twiggy?";
   $("#switch-mode").textContent = signup ? "Log in" : "Create an account";
@@ -209,24 +225,54 @@ function setMode(next) {
 }
 $("#switch-mode").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
 
-function showAuth() {
-  $("#app").hidden = true;
-  $("#logout").hidden = true;
+const IDEA_KEY = "twiggy.idea";
+let userName = "";
+
+function showAuth(next = "login") {
   $("#who").textContent = "";
-  $("#auth").hidden = false;
+  setMode(next);
+  setView("auth");
+  $(next === "signup" ? "#name" : "#email").focus();
+}
+
+function showLanding() {
+  $("#who").textContent = "";
+  setView("landing");
 }
 
 async function enter(account) {
-  $("#auth").hidden = true;
-  $("#app").hidden = false;
-  $("#logout").hidden = false;
+  userName = account.user.name || "";
   $("#who").textContent = account.user.name || account.user.email;
+  setView("app");
   fillProfile(account.profile);
-  await restoreConversation(account.user.name);
+  await restoreConversation(userName);
   refreshCart();
   resumeOrder();
   $("#msg").focus();
+  const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
+  sessionStorage.removeItem(IDEA_KEY);
+  if (idea) send(idea);
 }
+
+// Landing page buttons: open sign-in, optionally remembering an idea to send after it.
+for (const button of document.querySelectorAll("[data-auth]")) {
+  button.addEventListener("click", () => showAuth(button.dataset.auth));
+}
+for (const button of document.querySelectorAll("[data-idea]")) {
+  button.addEventListener("click", () => {
+    sessionStorage.setItem(IDEA_KEY, button.dataset.idea);
+    showAuth("signup");
+  });
+}
+$("#mcp-url").textContent = location.origin + "/mcp";
+
+$("#new-chat").addEventListener("click", async () => {
+  if (busy) return;
+  conversationId = null;
+  sessionStorage.removeItem(CONVERSATION_KEY);
+  await restoreConversation(userName);
+  $("#msg").focus();
+});
 
 $("#auth-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -256,7 +302,7 @@ $("#logout").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* already signed out */ }
   conversationId = null;
   sessionStorage.removeItem(CONVERSATION_KEY);
-  showAuth();
+  showLanding();
 });
 
 // --- start ----------------------------------------------------------------------
@@ -269,5 +315,5 @@ setMode("login");
 try {
   await enter(await api("/api/auth/me"));
 } catch {
-  showAuth();
+  showLanding();
 }

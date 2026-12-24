@@ -3,68 +3,251 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Twiggy Genie</title>
+  <title>Twiggy Genie: order food by just asking</title>
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   <script type="module" src="/static/app.js"></script>
 </head>
-<body>
+<body data-view="loading">
   <header class="topbar">
-    <div class="brand"><span class="logo" aria-hidden="true">T</span><span>Twiggy <strong>Genie</strong></span></div>
+    <a class="brand" href="/" aria-label="Twiggy Genie home"><span class="logo" aria-hidden="true">T</span><span>Twiggy <strong>Genie</strong></span></a>
+    <nav class="nav only-landing" aria-label="On this page">
+      <a href="#how">How it works</a>
+      <a href="#safety">Safety</a>
+      <a href="#assistants">For AI assistants</a>
+    </nav>
     <div class="topbar-actions">
-      <span id="who" class="who"></span>
-      <button type="button" id="theme" class="btn ghost-light" aria-label="Switch between light and dark">Dark</button>
-      <button type="button" id="logout" class="btn ghost-light" hidden>Log out</button>
+      <button type="button" id="nav-login" class="btn quiet only-out" data-auth="login">Log in</button>
+      <button type="button" id="nav-signup" class="btn primary only-out" data-auth="signup">Get started</button>
+      <span id="who" class="who only-app"></span>
+      <button type="button" id="theme" class="btn quiet only-app" aria-label="Switch between light and dark">Dark</button>
+      <button type="button" id="logout" class="btn quiet only-app">Log out</button>
     </div>
   </header>
 
-  <main id="auth" class="auth" hidden>
-    <section class="card auth-card">
-      <h1 id="auth-title">Order food by just asking</h1>
-      <p class="lead">Tell Genie what you feel like. It finds dishes that fit your diet, allergies and budget, shows you the order, and places it only after you say yes.</p>
-      <form id="auth-form" novalidate>
-        <div class="field signup-only" hidden>
-          <label for="name">Name</label>
-          <input id="name" name="name" autocomplete="name" maxlength="80">
-        </div>
-        <div class="field">
-          <label for="email">Email</label>
-          <input id="email" name="email" type="email" autocomplete="email" required>
-        </div>
-        <div class="field">
-          <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" aria-describedby="password-hint">
-          <p id="password-hint" class="hint signup-only" hidden>At least 8 characters.</p>
-        </div>
-        <div class="field-row signup-only" hidden>
-          <div class="field">
-            <label for="signup-diet">Diet</label>
-            <select id="signup-diet" name="diet">
-              <option value="nonveg">Non-veg</option>
-              <option value="veg">Vegetarian</option>
-              <option value="eggetarian">Eggetarian</option>
-              <option value="jain">Jain</option>
-            </select>
+  <main id="landing" class="landing" hidden>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Food delivery in 6 cities</p>
+          <h1>Order food by just asking.</h1>
+          <p class="hero-lead">Tell Genie what you feel like. It finds dishes that fit your diet, allergies and budget, shows you the order, and places it only after you say yes.</p>
+          <div class="hero-actions">
+            <button type="button" class="btn on-brand" data-auth="signup">Get started free</button>
+            <button type="button" class="btn on-brand-quiet" data-auth="login">I have an account</button>
           </div>
-          <div class="field">
-            <label for="signup-city">City</label>
-            <select id="signup-city" name="city">
-              <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
-              <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
-            </select>
+          <p class="try-label">Or start with an idea:</p>
+          <div class="chips hero-chips">
+            <button type="button" class="chip" data-idea="Something spicy under ₹300, no peanuts">Something spicy under ₹300</button>
+            <button type="button" class="chip" data-idea="A dessert under ₹150">A dessert under ₹150</button>
+            <button type="button" class="chip" data-idea="Dinner for 4 people under ₹1200">Dinner for 4 under ₹1200</button>
           </div>
         </div>
-        <p id="auth-error" class="form-error" role="alert" hidden></p>
-        <button type="submit" id="auth-submit" class="btn primary wide">Log in</button>
-      </form>
-      <p class="switch"><span id="switch-text">New to Twiggy?</span>
-        <button type="button" id="switch-mode" class="link">Create an account</button></p>
+
+        <div class="demo" aria-hidden="true">
+          <div class="demo-bar">
+            <span class="avatar">G</span>
+            <div><strong>Genie</strong><span>Orders only after you say yes</span></div>
+          </div>
+          <div class="demo-body">
+            <p class="msg user">Something spicy under ₹300 in 30 minutes. No peanuts, I'm vegetarian.</p>
+            <div class="msg genie">
+              <ul class="demo-steps">
+                <li>Searched restaurants</li>
+                <li>Checked diet and allergens</li>
+                <li>Added to cart</li>
+              </ul>
+              <p class="text">Found one that fits everything you asked for.</p>
+              <div class="preview">
+                <h3>Your order from Masala Point 100</h3>
+                <ul class="rows">
+                  <li><span>1 x Veg Dum Biryani (Combo)</span><span>₹286</span></li>
+                  <li class="total"><span>Total</span><span>₹286</span></li>
+                </ul>
+                <p class="facts">Arrives in about 23 minutes</p>
+                <div class="actions"><span class="btn primary">Yes, place order</span><span class="btn secondary">No</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
+
+    <section class="stats" aria-label="Twiggy in numbers">
+      <dl class="wrap stat-grid">
+        <div><dt>120</dt><dd>restaurants</dd></div>
+        <div><dt>3,000</dt><dd>dishes</dd></div>
+        <div><dt>6</dt><dd>cities</dd></div>
+        <div><dt>0</dt><dd>orders placed without your yes</dd></div>
+      </dl>
+    </section>
+
+    <section id="how" class="section">
+      <div class="wrap">
+        <p class="kicker">How it works</p>
+        <h2>From craving to order in three steps</h2>
+        <ol class="steps-grid">
+          <li class="card step">
+            <span class="num" aria-hidden="true">1</span>
+            <h3>Say what you feel like</h3>
+            <p>Plain words work, in English or Hinglish. “Kuch meetha chahiye”, “dinner for 4 under ₹1200”, “250 ke andar kuch spicy”.</p>
+          </li>
+          <li class="card step">
+            <span class="num" aria-hidden="true">2</span>
+            <h3>Genie finds what fits</h3>
+            <p>It searches open restaurants, reads the menu and fills your cart. You can watch every step it takes.</p>
+          </li>
+          <li class="card step">
+            <span class="num" aria-hidden="true">3</span>
+            <h3>You say yes, it orders</h3>
+            <p>You see the dishes, the total and the arrival time first. Then you follow the order live until it is delivered.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="safety" class="section tinted">
+      <div class="wrap">
+        <p class="kicker">Safety</p>
+        <h2>The rules are checked in code, not left to the AI</h2>
+        <p class="section-lead">Genie can suggest anything. Twiggy's own checks decide what is allowed into your cart and your order.</p>
+        <ul class="feature-grid">
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14M5 19l7-7"/></svg>
+            <h3>Your diet is respected</h3>
+            <p>Vegetarian, eggetarian, Jain or non-veg. A dish outside your diet is refused.</p>
+          </li>
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/></svg>
+            <h3>Allergens are blocked</h3>
+            <p>Peanut, dairy, gluten and more. A dish that contains one of yours cannot be added.</p>
+          </li>
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+            <h3>Your budget holds</h3>
+            <p>Set a budget per order. Genie asks twice before going over it.</p>
+          </li>
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+            <h3>Nothing without your yes</h3>
+            <p>Every order needs a confirmation that only your yes can create.</p>
+          </li>
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
+            <h3>Menu text can't give orders</h3>
+            <p>Instructions hidden in a restaurant's description are treated as text, never as commands.</p>
+          </li>
+          <li class="card feature">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <h3>Closed means closed</h3>
+            <p>A closed restaurant can't take an order, and arrival times include the trip to you.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="assistants" class="section">
+      <div class="wrap split">
+        <div>
+          <p class="kicker">For AI assistants</p>
+          <h2>The same tools, from any MCP assistant</h2>
+          <p class="section-lead">Twiggy speaks MCP, the open standard AI assistants use to reach apps. An assistant connects with one address and a personal token, and gets the same safety checks as Genie.</p>
+          <ul class="tool-list" aria-label="Tools">
+            <li>search_restaurants</li><li>get_menu</li><li>add_to_cart</li><li>view_cart</li>
+            <li>preview_order</li><li>place_order</li><li>track_order</li><li>cancel_order</li>
+          </ul>
+        </div>
+        <div class="card code-card">
+          <h3>Connect</h3>
+          <p class="code-label">Address</p>
+          <code id="mcp-url" class="code">/mcp</code>
+          <p class="code-label">Get a test token</p>
+          <code class="code">POST /api/eval/token
+{"diet": "veg", "allergens": ["peanut"],
+ "city": "Pune", "budget": 500}</code>
+          <p class="hint">Send the token as a Bearer token with every request.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="wrap">
+        <h2>Hungry? Just say so.</h2>
+        <p>Create an account in under a minute and place your first order by chat.</p>
+        <button type="button" class="btn on-brand" data-auth="signup">Get started free</button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div class="wrap footer-row">
+        <span>Twiggy Genie. A demo: no real food is delivered and no money is taken.</span>
+        <a href="https://github.com/rajnikantx/twiggy-genie">Source on GitHub</a>
+      </div>
+    </footer>
+  </main>
+
+  <main id="auth" class="auth" hidden>
+    <div class="auth-grid">
+      <aside class="auth-side" aria-hidden="true">
+        <h2>Tell Genie what you feel like.</h2>
+        <ul>
+          <li>Fits your diet and allergies</li>
+          <li>Stays inside your budget</li>
+          <li>Orders only after you say yes</li>
+        </ul>
+      </aside>
+      <section class="card auth-card">
+        <h1 id="auth-title">Welcome back</h1>
+        <p id="auth-lead" class="lead">Log in to order with Genie.</p>
+        <form id="auth-form" novalidate>
+          <div class="field signup-only" hidden>
+            <label for="name">Name</label>
+            <input id="name" name="name" autocomplete="name" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" aria-describedby="password-hint">
+            <p id="password-hint" class="hint signup-only" hidden>At least 8 characters.</p>
+          </div>
+          <div class="field-row signup-only" hidden>
+            <div class="field">
+              <label for="signup-diet">Diet</label>
+              <select id="signup-diet" name="diet">
+                <option value="nonveg">Non-veg</option>
+                <option value="veg">Vegetarian</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="jain">Jain</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="signup-city">City</label>
+              <select id="signup-city" name="city">
+                <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+                <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
+              </select>
+            </div>
+          </div>
+          <p id="auth-error" class="form-error" role="alert" hidden></p>
+          <button type="submit" id="auth-submit" class="btn primary wide">Log in</button>
+        </form>
+        <p class="switch"><span id="switch-text">New to Twiggy?</span>
+          <button type="button" id="switch-mode" class="link">Create an account</button></p>
+      </section>
+    </div>
   </main>
 
   <main id="app" class="layout" hidden>
     <section class="chat card" aria-label="Chat with Genie">
+      <div class="chat-head">
+        <span class="avatar" aria-hidden="true">G</span>
+        <div class="chat-title"><h1>Genie</h1><p>Orders only after you say yes</p></div>
+        <button type="button" id="new-chat" class="btn secondary small">New chat</button>
+      </div>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div id="chips" class="chips" aria-label="Ideas to try"></div>
       <form id="composer" class="composer">

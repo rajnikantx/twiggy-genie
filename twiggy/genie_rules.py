@@ -85,6 +85,10 @@ class Constraints:
 _PRICE = re.compile(r"\b(?:under|below|within|less than|max(?:imum)?|upto|up to|budget(?: of)?)"
                     r"\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b(?!\s*(?:min|minute))")
 _TIME = re.compile(r"\b(?:in|within|under)\s*(\d{1,3})\s*(?:min|minute)")
+# Hinglish: "250 ke andar", "200 rupees tak", "300 se kam", "30 minute mein".
+_PRICE_HI = re.compile(r"(?:rs\.?|inr|₹)?\s*\b(\d{2,5})\s*(?:rs\.?|rupees?|rupaye)?\s*"
+                       r"(?:ke andar|ke under|se kam|tak)\b")
+_TIME_HI = re.compile(r"\b(\d{1,3})\s*(?:min|minute)s?\s*(?:mein|me|ke andar)\b")
 _AVOID = re.compile(r"\b(?:no|without|allergic to|allergy to|avoid|free of)\s+([a-z ]{3,30})"
                     r"|\b([a-z]+)[ -]free\b")
 
@@ -92,10 +96,10 @@ _AVOID = re.compile(r"\b(?:no|without|allergic to|allergy to|avoid|free of)\s+([
 def extract_constraints(text: str) -> Constraints:
     lowered = text.lower()
     found = Constraints()
-    price = _PRICE.search(lowered)
+    price = _PRICE.search(lowered) or _PRICE_HI.search(lowered)
     if price:
         found.max_total = int(price.group(1))
-    time = _TIME.search(lowered)
+    time = _TIME.search(lowered) or _TIME_HI.search(lowered)
     if time:
         found.max_eta_minutes = int(time.group(1))
     for match in _AVOID.finditer(lowered):
@@ -138,10 +142,23 @@ _FOOD_WORDS = {
     "breakfast", "lunch", "dinner", "snack", "snacks", "dessert", "desserts", "sweet", "sweets",
     "meal", "food", "khana", "spicy", "mild", "light", "healthy", "veg", "vegetarian", "jain",
     "nonveg", "chinese", "indian", "seafood", "continental", "street", "usual",
+    "meetha", "teekha", "quick", "fast", "cheap", "sasta", "popular", "coffee", "chai", "tea",
+    "drink", "juice",
 }
-_REFERENCE = re.compile(
-    r"\b(make it|make that|another|one more|same again|again|instead|swap|replace|remove|"
-    r"change it|less spicy|more spicy|that one|this one|the usual|my usual|usual)\b")
+# An edit always needs something to edit. "Another / one more / the usual" needs
+# a cart or a past order too, unless the message names the dish ("one more dosa").
+_EDIT = re.compile(
+    r"\b(make it|make that|instead|swap|replace|remove|change (?:it|that|the|quantity)|"
+    r"less spicy|more spicy|that one|this one)\b")
+_AGAIN = re.compile(r"\b(another|one more|same again|again|the usual|my usual|usual)\b")
+# Words that make a request an open-ended "pick for me".
+_VAGUE = re.compile(r"\b(something|anything|whatever|surprise|hungry|kuch|bhook|bhukh|"
+                    r"recommend|suggest)\b")
+_DISH_NOUNS = {
+    "biryani", "dosa", "idli", "paneer", "chicken", "mutton", "fish", "prawn", "egg", "rice",
+    "noodles", "pizza", "burger", "roll", "thali", "curry", "dal", "naan", "roti", "paratha",
+    "samosa", "chaat", "momos", "soup", "salad", "sandwich", "pasta", "kebab", "tikka",
+}
 _NUMBER_WORDS = r"(?:\d+|one|two|three|four|five|six|ek|do|teen)"
 _MANAGE_WORDS = {"track", "tracking", "status", "where", "cancel", "cart", "delivered",
                  "history", "profile", "address", "budget", "allergy", "allergies"}
@@ -150,8 +167,27 @@ _MANAGE_WORDS = {"track", "tracking", "status", "where", "cancel", "cart", "deli
 def refers_to_earlier(text: str) -> bool:
     """"make it two", "swap the paneer", "the usual": needs something to refer to."""
     lowered = text.lower()
-    return bool(_REFERENCE.search(lowered)
+    return bool(_EDIT.search(lowered) or _AGAIN.search(lowered)
                 or re.fullmatch(rf"\s*{_NUMBER_WORDS}\s*(?:more|please)?\s*", lowered))
+
+
+def _plural_free(text: str) -> set[str]:
+    words = set(_words(text))
+    return words | {word[:-1] for word in words if len(word) > 3 and word.endswith("s")}
+
+
+def needs_referent(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
+    """True when the message only makes sense with a cart or a past order.
+
+    "make it two", "2", "remove the dosa", "the usual" do. "add one more dosa" and
+    "another biryani please" do not: they name the dish, so they are new requests.
+    """
+    lowered = text.lower()
+    if _EDIT.search(lowered) or re.fullmatch(rf"\s*{_NUMBER_WORDS}\s*(?:more|please)?\s*", lowered):
+        return True
+    if _AGAIN.search(lowered):
+        return not (_plural_free(text) & (_DISH_NOUNS | (dish_words - {"usual"})))
+    return False
 
 
 def has_food_signal(text: str, dish_words: frozenset[str] = frozenset()) -> bool:
@@ -171,19 +207,60 @@ def clarifying_question(text: str, *, cart_is_empty: bool, has_past_orders: bool
     """The one question to ask instead of acting, or None to go ahead.
 
     Two cases only, both where any action would be a guess:
-    a reference with nothing to refer to, and a request with no food in it.
+    - the message needs a cart or a past order and there is none ("make it two");
+    - it is an open "pick for me" with nothing to go on ("order something nice").
+    Everything else (greetings, questions, a dish we have not heard of, browsing)
+    goes to the model, which can answer, search, or ask its own question.
     """
     if set(_words(text)) & _MANAGE_WORDS:   # tracking, cancelling, the cart: nothing to guess
         return None
-    if refers_to_earlier(text):
+    if needs_referent(text, dish_words):
         if cart_is_empty and not has_past_orders:
             return ("Your cart is empty and I don't see an earlier order, so I'm not sure "
                     "what to change. What would you like to order?")
         return None
-    if not has_food_signal(text, dish_words):
+    if _VAGUE.search(text.lower()) and not has_food_signal(text, dish_words):
         return ("Happy to help. What are you in the mood for: a cuisine, a dish, or "
                 "something like spicy, light or a dessert?")
     return None
+
+
+_OFFER = re.compile(r"\b(i can add|i could add|want me to add|shall i add|should i add|"
+                    r"would you like me to add|if you want|if you'd like|if you would like|"
+                    r"let me know if)\b")
+_QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|can|could|"
+                       r"show|list|tell)\b")
+
+
+_CLAIM = re.compile(r"\b(added|updated|removed|swapped|replaced|is now \d|"
+                    r"add kar diya|hata diya|badal diya)\b")
+
+
+def claims_cart_change(reply_text: str) -> bool:
+    """True when the reply says the cart was changed ("Done, I added ...").
+
+    Used only when no cart tool succeeded in the turn, to stop Genie telling
+    the user about a change that did not happen.
+    """
+    return bool(_CLAIM.search(reply_text.lower().replace("’", "'")))
+
+
+def is_question(user_text: str) -> bool:
+    """True for a message that asks about food rather than asking for it."""
+    lowered = user_text.lower().replace("’", "'")
+    return lowered.strip().endswith("?") or bool(_QUESTION.match(lowered))
+
+
+def offered_instead_of_adding(user_text: str, reply_text: str) -> bool:
+    """True when the user asked for food and the model only offered to add it.
+
+    Questions are left alone: "what desserts are there?" should be answered,
+    not turned into a cart.
+    """
+    lowered = user_text.lower().replace("’", "'")
+    if lowered.strip().endswith("?") or _QUESTION.match(lowered):
+        return False
+    return bool(_OFFER.search(reply_text.lower().replace("’", "'")))
 
 
 # --- what the model reads, what the user reads -------------------------------
