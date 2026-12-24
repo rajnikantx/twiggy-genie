@@ -217,6 +217,7 @@ async def _retry_feedback(turn: _Turn, loop: _LoopState, limits: rules.Constrain
                 + ". Call view_cart to get the right dish_id, then make the change with the "
                   "tools. If it cannot be done, say so plainly.")
     if (loop.looked and not loop.cart_changed and not loop.nudged
+            and loop.cart_error != "CART_HAS_OTHER_RESTAURANT"
             and not rules.is_question(text) and not rules.asks_for_ideas(text)):
         loop.nudged = True
         return ("[Twiggy check] The user asked for food. If a dish that matches what they asked "

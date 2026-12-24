@@ -559,6 +559,21 @@ def test_yes_list_them_returns_the_restaurant_list_without_forcing_add_to_cart(g
     assert len(chat.script.seen) == 2   # no extra [Twiggy check] retry forced!
 
 
+def test_different_restaurant_cart_asks_before_replacing_without_forced_retry(genie, db):
+    # D0001 is from R001; D0026 is from R002 (different restaurant).
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
+        calls(("search_restaurants", {"query": "sweet"})),
+        calls(("add_to_cart", {"dish_id": "D0026"})),
+        say("Your cart already has items from R001. Want me to replace it?"),
+    )
+    assert chat.send("a masala dosa please")["kind"] == "preview"
+    reply = chat.send("anything sweet now")
+    assert reply["kind"] == "message" and "replace" in reply["reply"].lower()
+    # 2 model calls on turn 1 + 3 model calls on turn 2 (search, add -> CART_HAS_OTHER_RESTAURANT, ask) — no extra nudge!
+    assert len(chat.script.seen) == 5
+
+
 def test_ordering_the_usual_uses_order_history_and_previews_it(genie, db):
     chat = genie(
         calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
