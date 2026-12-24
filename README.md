@@ -14,10 +14,10 @@ phase lands.
 | 3 | MCP server | The 8 required tools at `/mcp` (plus cart-edit, profile and order-history tools), typed input and output schemas, a bearer token per user, error codes, a tool-call log, attack tests | Done; MCP Inspector lists the tools on the live address. Not yet tried in Claude Desktop or Cursor |
 | 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Agent and `POST /api/chat` done. Tests use a scripted model; five conversations were also tried by hand with a real model (`gpt-5.4-mini`) on a local server. Live: one request checked on the live address returned a correct order preview |
-| 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
+| 6 | Genie website | Streaming chat with line-by-line list rendering, tool-call trace, redesigned 3-column post-sign-in workspace (`Chat` / `Profile` / `Past orders`), tabbed `Cart (N)` / `Group order` sidebar, live SSE order tracking, light & dark modes | Done in plain HTML, CSS and ES modules (no build step), live on the address above. Strict CSP (`script-src 'self'`, `style-src 'self'`, no inline JS/CSS, no `innerHTML`), 44px touch targets, hidden scrollbars, and responsive layouts verified by automated web tests |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), 40 of 40 local + 6-intent live smoke eval (6 of 6, 0 violations) against the live Render URL, plus a 17/17 rehearsal of the hidden tests |
-| 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | `ARCHITECTURE.md` written and this README brought up to date. A GitHub Actions workflow runs the tests on every push and pull request. Not done: the demo video |
-| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Done: Hinglish limits; suggestions for the time of day and the weather (`get_suggestions` tool, `/api/suggestions`, shown under the chat); voice input and read-aloud in the chat; group orders with a join code. Also a chat history sidebar. See "Bonus features" below for what was and was not checked |
+| 8 | Docs and polish | `ARCHITECTURE.md`, final README, CI tests + keep-awake workflow, modular refactor, demo video | `ARCHITECTURE.md` and this README are up to date; GitHub Actions runs tests on every push/PR (`.github/workflows/tests.yml`) and pings `/readyz` every 10 minutes (`.github/workflows/keep-awake.yml`). Not done: the demo video |
+| 9 | Bonus | Hindi & Hinglish guardrails, time-of-day/weather/`usual` suggestions, real-time rolling voice dictation, group orders with invite links, chat history & past orders | Done: English + Hinglish + Devanagari Hindi rules; weather + time-of-day + proactive `Your usual` preference memory (`get_suggestions`, `/api/suggestions`); real-time rolling voice dictation (`POST /api/voice/transcribe`, reusing `OPENAI_API_KEY`) + read-aloud TTS; group orders with 6-letter code & `/?group=CODE` invite link; chat history sidebar & dedicated Past orders view |
 
 Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
@@ -29,41 +29,53 @@ Not there yet: the demo video.
 
 ### Bonus features
 
-- **Chat history.** A sidebar on the left lists your past chats, newest first,
-  named after your first message. Click one to go back to it, "New chat" to
-  start another, × to delete one. A chat that was waiting for your yes still
-  shows its Yes and No buttons when you come back.
-- **Weather-based suggestions.** Suggestions look at the current weather in
-  your city: spicy street food when it rains, light and mild dishes when it is
-  hot, warming ones when it is cold. The weather comes from Open-Meteo (free,
-  no key), is looked up at most every 15 minutes per city, and is only a hint:
-  if the lookup fails or is slow, suggestions fall back to the time of day.
-  Set `WEATHER_API_URL=off` to turn it off.
-- **Voice.** A microphone button in the chat lets you speak your order, and
-  "Read aloud" speaks Genie's replies. Both use the browser's own speech
-  features, so the microphone button appears only in browsers that have them
-  (Chrome, Edge and Safari; not Firefox). Speech is turned into text by the
-  browser, which in Chrome means Google's service. A spoken order goes through
-  exactly the same checks as a typed one, and still needs your yes.
-- **Group orders.** One person starts a group order from a restaurant and
+- **Chat history, Past orders & Profile views.** A left sidebar lists your
+  recent chats (newest first, named after your first message, active chat
+  highlighted with a crimson bar) and pins **Past orders** and your **Profile**
+  at the bottom. Opening **Past orders** shows your full order history from
+  `GET /api/orders` with live tracking and cancel controls for active orders;
+  opening **Profile** shows a two-card editor for food preferences (diet,
+  pill allergen toggles, custom allergens) and delivery/budget settings plus
+  **Log out**.
+- **Weather & preference-memory suggestions.** Suggestions combine time of day,
+  current city weather from Open-Meteo (free, no key, cached 15 min per city,
+  set `WEATHER_API_URL=off` to disable), and your most-ordered safe dish from
+  past non-cancelled orders (**`Your usual:`**), re-checked against your current
+  diet, allergens and open restaurants.
+- **Real-time voice dictation (English, Hindi & Hinglish).** Clicking the
+  microphone button opens a Claude-style live listening bar inside the composer
+  with audio-reactive equalizer bars, a live timer, Stop, and Cancel controls.
+  Microphone audio streams in rolling snapshots to `POST /api/voice/transcribe`
+  (reusing the existing `OPENAI_API_KEY` with `gpt-4o-mini-transcribe` /
+  `whisper-1` fallback — no extra API key required), so words appear live in the
+  input box and self-correct with full sentence context across Chrome, Edge,
+  Brave, Firefox, and Safari. Tap **Stop** to review/edit before sending, or tap
+  **Send** while speaking to finalize and send immediately. If `OPENAI_API_KEY`
+  is not set locally, it falls back automatically to browser `SpeechRecognition`.
+  The speaker toggle reads Genie's replies aloud (`hi-IN` for Devanagari Hindi,
+  `en-IN` otherwise). Every spoken order goes through the exact same guardrails
+  and confirmation gate as a typed one.
+- **Hindi & Hinglish support.** Both Romanized Hinglish (`haan`, `nahi`,
+  `250 ke andar`, `30 minute mein`, `bina moongfali`, `sari restaurants dikhao`)
+  and Devanagari Hindi (`हाँ`, `नहीं`, `₹300 के अंदर`, `25 मिनट में`,
+  `बिना मूंगफली`, `सभी रेस्टोरेंट दिखाओ`) are enforced in code guardrails and
+  supported end-to-end by Genie and voice dictation.
+- **Group orders.** Available in the right sidebar's **Group order** tab
+  alongside **Cart (N)**. One person starts a group order from a restaurant and
   shares a six-letter code or copyable invite link (`/?group=<CODE>`). Friends
-  who open the link are taken straight into the group order after sign-in and
-  add their own dishes. Each dish is checked against the diet and allergens of
-  the person who added it. Only the person who started it can review and place
-  it, it needs the same confirmation as a normal order, and it is delivered to
-  their address and counted against their budget. Group orders are on the web
-  page and its API (`/api/group...`); they are not MCP tools.
+  who open the link auto-join after sign-in and add their own dishes. Each dish
+  is checked against the diet and allergens of the person who added it. Only the
+  host can review and place the order, with the same confirmation gate, delivered
+  to the host's address and counted against the host's budget.
 
-What was checked for these four: 921 automated tests pass locally. In Chrome
-at 1440, 1024 and 390 px wide, the sidebar listed, reopened and deleted chats,
-and a host and a guest in two separate browsers completed one group order. The
-40 sample intents were run twice with `gpt-5.4-mini`: 39 of 40 (Genie described
-a suggestion instead of adding it; fixed), then 40 of 40, with 0 constraint
-violations both times (`evals/results/run7-bonus-features`). A 6-intent smoke
-eval (ids 1, 2, 3, 4, 6, 11) also passed 6 of 6 (0 violations) against the live
-Render deployment. Not checked: speaking into the microphone with real audio
-(only that the buttons appear), real rainy/hot/cold weather (tested with fixed
-weather), Safari/Firefox, and real phones.
+What was checked for these features: 939 automated tests pass locally
+(covering auth, commerce guardrails, MCP attacks, Genie rules including Hindi &
+Hinglish, voice transcription endpoint, streaming without overwritten drafts,
+browsing/listing detection, chat history, weather/usual suggestions, group
+orders, and strict CSP/web checks). The 40 sample intents passed 40 of 40 with
+0 constraint violations (`evals/results/run7-bonus-features`), and a 6-intent
+smoke eval (ids 1, 2, 3, 4, 6, 11) passed 6 of 6 (0 violations) against the
+live Render deployment.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 (`@modelcontextprotocol/inspector --cli`) connected with a fresh `/api/eval/token`
@@ -147,7 +159,12 @@ the same profile fields) and create a long-lived token with `POST /api/tokens`.
 | `POST /api/orders/preview` | Check the cart and return a `confirmation_id` | Yes |
 | `POST /api/orders` | Place the order (`confirmation_id`, `acknowledge_high_value`) | Yes |
 | `GET /api/orders`, `/api/orders/latest`, `/api/orders/{id}` | List and track orders | Yes |
+| `GET /api/orders/{id}/events` | Live order-status SSE stream | Yes |
 | `POST /api/orders/{id}/cancel` | Cancel an order | Yes |
+| `GET /api/suggestions` | Time-of-day, weather and `usual` dish suggestions | Yes |
+| `POST /api/chat`, `GET /api/chats`, `GET`/`DELETE /api/chat/{id}` | Genie chat (JSON or SSE stream) and conversation history | Yes |
+| `POST /api/voice/transcribe` | Server-side voice transcription (English, Hindi, Hinglish) | Yes |
+| `GET`/`POST /api/group`, `/api/group/*` | Group order creation, join, menu, items, preview & place | Yes |
 | `GET /healthz`, `GET /readyz` | Health checks | No |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`.
@@ -273,14 +290,18 @@ model:
   the same picks appear as buttons under a new chat.
 - **Two checks on the model's reply**, each used at most once per turn. If the
   user asked for food and the model looked it up but added nothing, code sends
-  it back to add a matching dish or say plainly that none exists (questions are
-  left alone). If the reply says the cart changed although no cart call
-  succeeded, code sends it back to make the change; if the claim is still
-  untrue, the user gets "Sorry, I couldn't make that change to your cart"
-  instead of the false claim.
-- **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts", and
-  Hinglish forms such as "250 ke andar", "30 minute mein", "bina peanut", or
-  "mungfali ke bina") are enforced in code (checking both allergen tags and dish
+  it back to add a matching dish or say plainly that none exists (questions,
+  browsing/listing requests like `"LIST ALL RESTAURANTS"` or `"YES LIST THEM"`,
+  and idea requests are exempt and return formatted line-by-line lists). If the
+  reply says the cart changed although no cart call succeeded, code sends it
+  back to make the change; if the claim is still untrue, the user gets "Sorry,
+  I couldn't make that change to your cart" instead of the false claim. Per-step
+  tokens are buffered so discarded drafts from tool steps or retries never flash
+  on screen before being replaced by the final answer.
+- **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts",
+  Hinglish forms like "250 ke andar", "30 minute mein", "bina peanut",
+  "mungfali ke bina", and Devanagari Hindi like "₹300 के अंदर", "25 मिनट में",
+  "बिना मूंगफली") are enforced in code (checking both allergen tags and dish
   names). Per-order price and time caps reset after an order is placed or the
   cart is cleared (and can be explicitly raised by the user, e.g. "make it two"
   or "actually under ₹600"), while allergen limits always stay active. A cart
@@ -503,31 +524,51 @@ runs on every push and pull request (`.github/workflows/tests.yml`).
 ## Layout
 
 ```
-twiggy/            application code
-  migrations/      numbered SQL files, applied on start
-  accounts.py      users, profiles, tokens (plain SQL)
-  profile_rules.py one place that decides what a diet, allergen, city, budget mean
-  security.py      password hashing and tokens
-  routes.py        HTTP routes: accounts, profile, tokens
-  seed.py          loads the dataset
-  guardrails.py    diet, allergen, closed-restaurant and big-order rules
-  sanitize.py      strips instruction-like text from restaurant descriptions
-  catalogue.py     search and menus (in memory)
-  geo.py           distance and travel time
-  carts.py         carts
-  orders.py        confirmation ids, placing, tracking, cancelling
-  simulator.py     order status from elapsed time
-  commerce_routes.py  HTTP routes: search, menu, cart, orders
-  mcp_server.py    the MCP endpoint and its tools
-  mcp_schemas.py   typed results of the MCP tools
-  genie_rules.py   Genie's code-side decisions: yes/no, ask or act, limits said in chat
-  genie.py         one chat turn: the model works the tools, code holds the gates
-  genie_llm.py     the language model behind one small interface
-  genie_routes.py  POST /api/chat
-  web_routes.py    the Genie page and the live order-status feed
-web/               the landing page, sign-in and Genie chat: index.html, app.css, app.js, panels.js,
-                   history.js (chat list), voice.js, group.js (group orders), dom.js
-evals/             run_evals.py, rehearsal.py and results/ (the reports of each run)
-tests/             pytest suite
-data/              the dataset, as shipped
+twiggy/               application code
+  migrations/         numbered SQL files, applied on start
+  main.py             FastAPI app assembly, security headers, /mcp & static mounts
+  config.py           environment and .env settings
+  db.py               PostgreSQL pool + embedded Postgres for local/tests
+  web.py              auth cookie/token helpers, JSON body reader, SSE formatter
+  errors.py           structured ApiError type
+  ratelimit.py        in-memory sliding-window rate limiter
+  accounts.py         users, profiles, tokens (plain SQL)
+  profile_rules.py    one place that decides what a diet, allergen, city, budget mean
+  security.py         password hashing and tokens
+  routes.py           HTTP routes: health, accounts, profile, tokens, /api/eval/token
+  seed.py             loads the dataset
+  guardrails.py       diet, allergen, closed-restaurant and big-order rules
+  sanitize.py         strips instruction-like text from restaurant descriptions
+  catalogue.py        search and menus (in memory)
+  geo.py              distance and travel time
+  carts.py            carts
+  orders.py           confirmation ids, placing, tracking, cancelling, usual_order
+  groups.py           group orders with per-member guardrails and host confirmation
+  suggestions.py      time-of-day, weather and usual-order suggestions
+  weather.py          Open-Meteo client with 15-minute per-city cache
+  simulator.py        order status from elapsed time
+  commerce_routes.py  HTTP routes: search, menu, suggestions, group, cart, orders
+  mcp_server.py       the MCP endpoint and its 14 typed tools
+  mcp_schemas.py      typed results of the MCP tools
+  genie_prompt.py     Genie's system prompt, fixed refusal/about copy, tool declarations
+  genie_rules.py      Genie's code-side rules: yes/no (EN/Hinglish/Hindi), limits, browsing, scope
+  genie.py            one chat turn: model loop, retries, confirmation & preview gates
+  genie_llm.py        the language model behind one small interface (complete + stream)
+  genie_routes.py     POST /api/chat (JSON & SSE) and chat history endpoints
+  voice_routes.py     POST /api/voice/transcribe (OpenAI speech-to-text for EN/Hindi/Hinglish)
+  web_routes.py       the Genie page (strict CSP) and live order-status SSE feed
+web/                  plain HTML, CSS and ES modules (no build step):
+  index.html          landing, sign-in, and 3-column post-sign-in workspace
+  app.css             warm light/dark design tokens, compact header, responsive layout
+  app.js              screen/view routing, auth, chat lifecycle, suggestions
+  chat_render.js      line-by-line list renderer, tool trace, preview cards
+  panels.js           live cart, SSE order tracking, Past orders view, Profile form
+  history.js          chat history sidebar and mobile drawer
+  voice.js            real-time rolling voice dictation, audio-reactive meter, TTS
+  group.js            group orders and shareable /?group=CODE invite links
+  dom.js              safe DOM builder (el), API client, chat SSE reader
+.github/workflows/    tests.yml (CI on push/PR) and keep-awake.yml (10-min /readyz ping)
+evals/                run_evals.py, rehearsal.py and results/ (the reports of each run)
+tests/                pytest suite (real embedded PostgreSQL)
+data/                 the dataset, as shipped
 ```

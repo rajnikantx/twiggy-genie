@@ -1,23 +1,20 @@
-// Twiggy Genie: sign-in, the chat with its tool trace, and the glue to the panels.
+// Twiggy Genie: screen routing, auth, chat lifecycle, and wiring between panels.
 import { $, el, api, streamChat, rupees } from "./dom.js";
+import {
+  TOOL_LABELS, renderReplyBody, addStep, finishStep, answerButtons, previewCard,
+} from "./chat_render.js";
 import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
 import { initGroup, startGroup, stopGroup } from "./group.js";
 
-const TOOL_LABELS = {
-  search_restaurants: "Searching restaurants", get_menu: "Reading a menu",
-  add_to_cart: "Adding to cart", update_cart_item: "Changing a quantity",
-  remove_from_cart: "Removing from cart", clear_cart: "Emptying the cart",
-  view_cart: "Checking the cart", preview_order: "Preparing the order preview",
-  place_order: "Placing the order", track_order: "Tracking the order",
-  cancel_order: "Cancelling the order", get_order_history: "Looking at past orders",
-  get_profile: "Reading your profile", get_suggestions: "Picking ideas for right now",
-};
 const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
 const CONVERSATION_KEY = "twiggy.conversation";
+const IDEA_KEY = "twiggy.idea";
+const GROUP_CODE_KEY = "twiggy.groupCode";
 
 let conversationId = sessionStorage.getItem(CONVERSATION_KEY);
+let userName = "";
 let busy = false;
 
 // --- theme ----------------------------------------------------------------------
@@ -40,7 +37,7 @@ $("#theme").addEventListener("click", () => {
   applyTheme();
 });
 
-// --- which screen & app sub-view is showing -------------------------------------
+// --- screen & app sub-view routing ----------------------------------------------
 
 function setView(view) {
   document.body.dataset.view = view;
@@ -82,57 +79,7 @@ $("#orders-back").addEventListener("click", () => { setPanel("chat"); $("#msg").
 
 const messages = $("#messages");
 const toBottom = () => { messages.scrollTop = messages.scrollHeight; };
-
-function updateWelcome() {
-  $("#chat-welcome").hidden = messages.children.length > 0;
-}
-
-function renderReplyBody(container, text) {
-  const raw = String(text || "");
-  const lines = raw.split(/\r?\n/);
-  const hasList = lines.some((line) => /^\s*(?:[-•*]|\d+[.)])\s+/.test(line));
-  if (!hasList) {
-    container.replaceChildren(el("p", { class: "text", text: raw }));
-    return;
-  }
-  const nodes = [];
-  let list = null;
-  let para = [];
-  const flushPara = () => {
-    if (!para.length) return;
-    nodes.push(el("p", { class: "text", text: para.join("\n") }));
-    para = [];
-  };
-  const flushList = () => {
-    if (!list) return;
-    nodes.push(list);
-    list = null;
-  };
-  for (const line of lines) {
-    const trimmed = line.trim();
-    const match = trimmed.match(/^(?:[-•*]|(\d+)[.)])\s+(.*)$/);
-    if (match) {
-      flushPara();
-      if (!list) list = el("ul", { class: "reply-list" });
-      const content = match[2];
-      const split = content.match(/^([^—–:|]+?)\s*([—–:])\s*(.+)$/);
-      const num = match[1] ? el("span", { class: "reply-num", text: `${match[1]}.` }) : null;
-      const item = split
-        ? el("li", {}, num, el("strong", { text: split[1].trim() }), ` ${split[2]} ${split[3]}`)
-        : el("li", {}, num, content);
-      list.append(item);
-    } else if (!trimmed) {
-      flushPara();
-      flushList();
-    } else {
-      flushList();
-      para.push(line);
-    }
-  }
-  flushPara();
-  flushList();
-  container.replaceChildren(...nodes);
-}
+const updateWelcome = () => { $("#chat-welcome").hidden = messages.children.length > 0; };
 
 function addMessage(role, text) {
   const body = el("div", { class: "msg-body" });
@@ -150,54 +97,6 @@ function note(text) {
   toBottom();
 }
 
-function traceList(bubble) {
-  let box = $(".trace", bubble);
-  if (!box) {
-    box = el("details", { class: "trace" }, el("summary", { text: "Steps" }), el("ol"));
-    bubble.prepend(box);
-  }
-  return box;
-}
-
-function addStep(bubble, call, result) {
-  const box = traceList(bubble);
-  const detail = call.arguments?.query || call.arguments?.cuisine || call.arguments?.dish_id
-    || call.arguments?.restaurant_id || "";
-  const item = el("li", {}, (TOOL_LABELS[call.tool] || call.tool) + (detail ? ` (${detail})` : "") + " ",
-    el("span", { class: "outcome", text: "…" }));
-  $("ol", box).append(item);
-  if (result) finishStep(bubble, result);
-  $("summary", box).textContent = `What Genie did (${$("ol", box).children.length} steps)`;
-  toBottom();
-}
-
-function finishStep(bubble, result) {
-  const outcome = [...bubble.querySelectorAll(".trace .outcome")].find((node) => node.textContent === "…");
-  if (!outcome) return;
-  outcome.className = result.ok ? "outcome ok" : "outcome failed";
-  outcome.textContent = result.ok ? "done" : `refused: ${String(result.error || "").replaceAll("_", " ").toLowerCase()}`;
-}
-
-function answerButtons() {
-  return el("div", { class: "actions" },
-    el("button", { type: "button", class: "btn primary", text: "Yes, place order", onclick: () => send("yes") }),
-    el("button", { type: "button", class: "btn secondary", text: "No", onclick: () => send("no") }));
-}
-
-function previewCard(preview) {
-  const where = [preview.deliver_to.address, preview.deliver_to.city].filter(Boolean).join(", ");
-  return el("div", { class: "preview" },
-    el("h3", { text: `Your order from ${preview.restaurant.name}` }),
-    el("ul", { class: "rows" },
-      preview.items.map((item) => el("li", {},
-        el("span", { text: `${item.quantity} x ${item.name}` }), el("span", { text: rupees(item.line_total) }))),
-      el("li", { class: "total" }, el("span", { text: "Total" }), el("span", { text: rupees(preview.total) }))),
-    el("p", { class: "facts", text: `Arrives in about ${preview.eta_minutes} minutes` }),
-    el("p", { class: "facts", text: `Deliver to: ${where || "no address on your profile yet"}` }),
-    preview.acknowledgement_reasons.map((reason) => el("p", { class: "notice", text: reason.message })),
-    answerButtons());
-}
-
 function showReply({ bubble, body }, data) {
   conversationId = data.conversation_id;
   sessionStorage.setItem(CONVERSATION_KEY, conversationId);
@@ -209,8 +108,8 @@ function showReply({ bubble, body }, data) {
   renderReplyBody(body, text);
   body.hidden = !text;
   if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
-  if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview));
-  if (data.kind === "second_yes") bubble.append(answerButtons());
+  if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview, send));
+  if (data.kind === "second_yes") bubble.append(answerButtons(send));
   if (data.order) trackOrder(data.order);
   setActiveChat(conversationId);
   refreshHistory();            // a new chat appears in the sidebar; this one moves to the top
@@ -242,6 +141,7 @@ async function send(raw) {
         if (reply.bubble.classList.contains("pending")) {
           renderReplyBody(reply.body, (TOOL_LABELS[data.tool] || "Working") + "…");
         }
+        toBottom();
       } else if (name === "tool_result") finishStep(reply.bubble, data);
       else if (name === "token" && data.text) {
         streamed += data.text;
@@ -305,8 +205,7 @@ async function restoreConversation(name) {
         last = addMessage(message.role === "user" ? "user" : "genie", message.content);
         for (const step of message.trace || []) addStep(last.bubble, step, step);
       }
-      // An order that was still waiting for a yes can be answered after coming back.
-      if (saved.awaiting_confirmation && last) last.bubble.append(answerButtons());
+      if (saved.awaiting_confirmation && last) last.bubble.append(answerButtons(send));
       restored = saved.messages.length > 0;
     } catch {
       conversationId = null;
@@ -320,7 +219,6 @@ async function restoreConversation(name) {
   setActiveChat(restored ? conversationId : null);
 }
 
-// Open one of the past chats from the sidebar.
 async function openChat(id) {
   if (busy) return;
   stopSpeaking();
@@ -341,7 +239,7 @@ async function newChat() {
   $("#msg").focus();
 }
 
-// --- ideas under the chat: dishes for the time of day, or a few fixed ones ----------
+// --- ideas under the chat: time of day, weather, and "your usual" ---------------
 
 function showIdeas(visible) {
   $("#chips").hidden = !visible;
@@ -400,10 +298,6 @@ function setMode(next) {
 }
 $("#switch-mode").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
 
-const IDEA_KEY = "twiggy.idea";
-const GROUP_CODE_KEY = "twiggy.groupCode";
-let userName = "";
-
 // Capture a shared group-order link (?group=KP7M3X) so friends auto-join after sign-in.
 const inviteCode = (new URLSearchParams(location.search).get("group") || "").trim().toUpperCase();
 if (/^[A-Z0-9]{4,12}$/.test(inviteCode)) {
@@ -447,7 +341,6 @@ async function enter(account) {
   if (idea) send(idea);
 }
 
-// Landing page buttons: open sign-in, optionally remembering an idea to send after it.
 for (const button of document.querySelectorAll("[data-auth]")) {
   button.addEventListener("click", () => showAuth(button.dataset.auth));
 }
@@ -458,7 +351,6 @@ for (const button of document.querySelectorAll("[data-idea]")) {
   });
 }
 $("#mcp-url").textContent = location.origin + "/mcp";
-
 $("#new-chat").addEventListener("click", newChat);
 
 $("#auth-form").addEventListener("submit", async (event) => {

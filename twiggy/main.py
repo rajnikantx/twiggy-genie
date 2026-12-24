@@ -23,6 +23,7 @@ from .mcp_server import MCP_PATH, build_mcp
 from .ratelimit import RateLimiter
 from .routes import router
 from .seed import seed_catalogue
+from .voice_routes import router as voice_router
 from .weather import Weather
 from .web_routes import WEB_DIR
 from .web_routes import router as web_router
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.include_router(router)
     app.include_router(commerce_router)
     app.include_router(genie_router)
+    app.include_router(voice_router)
     # "/api/orders/{id}/events" has one more path segment than "/api/orders/{id}",
     # so the two never match the same request, whatever the order here.
     app.include_router(web_router)

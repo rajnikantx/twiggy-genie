@@ -64,8 +64,8 @@ def test_every_file_the_page_refers_to_is_served(client):
     for script in WEB_DIR.glob("*.js"):                           # and what the scripts import
         referenced |= {"/static/" + name for name in
                        re.findall(r'from "\./([\w.-]+)"', script.read_text(encoding="utf-8"))}
-    assert {"/static/dom.js", "/static/panels.js", "/static/history.js", "/static/voice.js",
-            "/static/group.js"} <= referenced
+    assert {"/static/dom.js", "/static/chat_render.js", "/static/panels.js",
+            "/static/history.js", "/static/voice.js", "/static/group.js"} <= referenced
     for path in sorted(referenced):
         response = client.get(path)
         assert response.status_code == 200, path

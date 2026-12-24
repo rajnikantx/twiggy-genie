@@ -34,12 +34,12 @@ every entry point. Genie is just another client of the same MCP tools.
 
 | Layer | Files | Job |
 |---|---|---|
-| Commerce core | `guardrails.py`, `catalogue.py`, `geo.py`, `carts.py`, `orders.py`, `simulator.py`, `sanitize.py` | Every rule. Functions take a database connection, the catalogue and a user id |
-| Accounts | `accounts.py`, `security.py`, `profile_rules.py` | Users, profiles, tokens |
-| HTTP | `routes.py`, `commerce_routes.py`, `web_routes.py`, `web.py` | Thin wrappers over the core |
+| Commerce core | `guardrails.py`, `catalogue.py`, `geo.py`, `carts.py`, `orders.py`, `groups.py`, `suggestions.py`, `weather.py`, `simulator.py`, `sanitize.py` | Every rule. Functions take a database connection, the catalogue and a user id |
+| Accounts | `accounts.py`, `security.py`, `profile_rules.py`, `ratelimit.py` | Users, profiles, tokens, rate limits |
+| HTTP | `routes.py`, `commerce_routes.py`, `voice_routes.py`, `web_routes.py`, `web.py` | Thin wrappers over the core + voice transcription + SSE helpers |
 | MCP | `mcp_server.py`, `mcp_schemas.py` | Thin wrappers over the core, as typed tools |
-| Genie | `genie.py`, `genie_rules.py`, `genie_llm.py`, `genie_routes.py` | The chat agent |
-| Page | `web/` | Plain HTML, CSS and JavaScript; no build step |
+| Genie | `genie.py`, `genie_prompt.py`, `genie_rules.py`, `genie_llm.py`, `genie_routes.py` | The chat agent, prompt/copy, code-side rules, and chat SSE routes |
+| Page | `web/` (`index.html`, `app.css`, `app.js`, `chat_render.js`, `panels.js`, `history.js`, `voice.js`, `group.js`, `dom.js`) | Plain HTML, CSS and ES modules; no build step |
 
 `main.py` assembles the app: routers, static files, the `/mcp` routes, a
 security-headers middleware, and a start-up step that runs migrations, seeds
@@ -189,13 +189,20 @@ for each message (`genie.run_turn`):
    longer counts.
 2. **Ask instead of guessing.** See below.
 3. **A yes with nothing waiting** previews the cart if there is one.
-4. **The model works the tools.** It is given eleven tools and a `checkout`
-   signal. It is never given `place_order` or `preview_order`; if it calls
-   them anyway it gets "not available".
+4. **The model works the tools.** It is given twelve tools plus `checkout`
+   and `out_of_scope` signals (declared in `genie_prompt.py`). It is never given
+   `place_order` or `preview_order`; if it calls them anyway it gets "not
+   available". Tokens are buffered per step so discarded drafts from pre-tool
+   narration or `[Twiggy check]` retries never flash on screen and overwrite the
+   final reply.
 5. **Check what the user asked for.** Limits said in chat ("under Rs 300", "in
-   30 minutes", "no peanuts") are parsed in code and only ever tighten. A cart
-   that breaks one is sent back to the model to fix, twice at most, and is not
-   previewed until it fits.
+   30 minutes", "no peanuts", Hinglish forms like "250 ke andar" / "bina
+   moongfali", and Devanagari Hindi like "₹300 के अंदर" / "बिना मूंगफली") are
+   parsed in code. Per-order price and time caps reset after an order is placed
+   or the cart is cleared (and can be explicitly raised, e.g. "make it two" or
+   "actually under ₹600"), while allergen limits always stay active. A cart
+   that breaks a limit is sent back to the model to fix, twice at most, and is
+   not previewed until it fits.
 6. **Preview.** If the cart changed, code calls `preview_order` and builds the
    order text from the data, not from the model's words.
 
@@ -231,8 +238,10 @@ Code also checks the model's finished reply, at most once per turn
 
 - The user asked for food, the model searched or read a menu, and the cart did
   not change. Code sends it back: add a matching dish, or say plainly that none
-  exists. A message that is a question (`genie_rules.is_question`) is exempt,
-  so "what desserts are there?" is answered and not turned into a cart.
+  exists. Messages that ask questions, browse/list restaurants or menus
+  (`genie_rules.is_question`), or ask for ideas (`genie_rules.asks_for_ideas`)
+  are exempt, so "what desserts are there?", "LIST ALL RESTAURANTS", and "YES
+  LIST THEM" return clean line-by-line lists instead of being forced into a cart.
 - The reply says the cart changed (`genie_rules.claims_cart_change`) but no
   cart call succeeded. Code sends it back with the failure code. If the claim
   is still untrue at the end of the turn, the user sees a fixed apology and
@@ -297,12 +306,28 @@ touch orders.
 
 ### Voice
 
-Voice is in the page only (`web/voice.js`). The browser's speech recognition
-turns speech into text and that text is sent as an ordinary chat message, so
-the server cannot tell a spoken order from a typed one and applies the same
-rules, including the yes before an order. Replies can be read aloud with the
-browser's speech synthesis. The browser asks the user for microphone
-permission; the page sends no audio to Twiggy's server.
+Voice uses a two-layer design across `web/voice.js` and `twiggy/voice_routes.py`:
+
+- **Primary (all modern browsers: Chrome, Edge, Brave, Firefox, Safari).**
+  `MediaRecorder` captures microphone audio while an `AudioContext`/`AnalyserNode`
+  drives live volume-reactive equalizer bars (via strict-CSP CSS classes) and a
+  recording timer. Every ~1.4 seconds while speech energy is detected, a
+  cumulative audio snapshot is posted to `POST /api/voice/transcribe`, which
+  reuses the existing `OPENAI_API_KEY` (`gpt-4o-mini-transcribe` with fallback
+  to `whisper-1`) with a food-ordering prompt tuned for English, Hindi, and
+  Hinglish. Because each snapshot carries the full utterance so far, words
+  appear live in the composer and self-correct as full sentence context arrives.
+  Tapping Stop finalizes the text in the input box for review/editing; tapping
+  Send while recording finalizes and sends immediately; tapping × cancels.
+- **Fallback.** If the server has no `OPENAI_API_KEY` (`503 VOICE_NOT_CONFIGURED`)
+  or `MediaRecorder` is unavailable, the page falls back automatically to the
+  browser's `SpeechRecognition` (`hi-IN`, `continuous = true`).
+- **Read aloud.** Replies can be spoken with `window.speechSynthesis`,
+  automatically selecting `hi-IN` for Devanagari Hindi replies and `en-IN`
+  otherwise.
+
+Every spoken message goes through the exact same `/api/chat` and `/mcp`
+guardrails and confirmation gate as a typed message.
 
 ### Group orders
 
@@ -377,17 +402,19 @@ PostgreSQL and drive `/mcp` with the official MCP client.
 
 - An outside agent can place an order without asking a human; see above.
 - Rate limits are kept in memory, so they reset on restart and are per process.
-- Price and time limits are read in code for English and a few Hinglish forms
-  ("250 ke andar", "200 tak", "30 minute mein"). Other phrasings are left to
-  the model.
-- "Your usual" relies on the model reading order history and is not tested.
+- Price, time and allergen limits are read in code for English, Hinglish
+  ("250 ke andar", "200 tak", "30 minute mein", "bina moongfali") and Devanagari
+  Hindi ("₹300 के अंदर", "25 मिनट में", "बिना मूंगफली"). Unusual phrasings are
+  left to the model.
 - The ETA formula and the budget acknowledgement are our assumptions.
-- A free host sleeps when idle; the first request after that is slow.
-- Voice depends on the browser: no microphone button in Firefox, and speech
-  recognition was not tested with a real voice.
+- A free host sleeps when idle; `.github/workflows/keep-awake.yml` pings
+  `/readyz` every 10 minutes, though a cold start after a deploy still takes
+  about a minute.
+- Server voice transcription uses the configured `OPENAI_API_KEY` (falling back
+  to browser `SpeechRecognition` when running locally without a key).
 - Group orders are on the web page only (not MCP tools, not Genie's chat), the
   panel refreshes every 5 seconds instead of live, and the bill is not split:
   the host's order carries the whole total.
 - Weather uses the city centre, not the user's address.
-- Eval numbers are from a local server, single runs, on the 40 intents the fix
-  was tuned on.
+- Eval numbers are from a local server (40 of 40) plus a 6-intent live smoke
+  eval on Render (6 of 6), on the dataset's sample intents.

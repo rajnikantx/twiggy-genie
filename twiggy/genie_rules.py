@@ -201,10 +201,12 @@ def cart_violations(cart: dict, limits: Constraints) -> list[str]:
 
 # --- ask before acting -------------------------------------------------------
 
-_FOOD_WORDS = {
+_DISH_NOUNS = {
     "biryani", "dosa", "idli", "paneer", "chicken", "mutton", "fish", "prawn", "egg", "rice",
     "noodles", "pizza", "burger", "roll", "thali", "curry", "dal", "naan", "roti", "paratha",
     "samosa", "chaat", "momos", "soup", "salad", "sandwich", "pasta", "kebab", "tikka",
+}
+_FOOD_WORDS = _DISH_NOUNS | {
     "breakfast", "lunch", "dinner", "snack", "snacks", "dessert", "desserts", "sweet", "sweets",
     "meal", "food", "khana", "spicy", "mild", "light", "healthy", "veg", "vegetarian", "jain",
     "nonveg", "chinese", "indian", "seafood", "continental", "street", "usual",
@@ -223,11 +225,6 @@ _AGAIN = re.compile(r"\b(another|one more|same again|again|the usual|my usual|us
 # Words that make a request an open-ended "pick for me".
 _VAGUE = re.compile(r"\b(something|anything|whatever|surprise|hungry|kuch|bhook|bhukh|"
                     r"recommend|suggest)\b|कुछ|भूख")
-_DISH_NOUNS = {
-    "biryani", "dosa", "idli", "paneer", "chicken", "mutton", "fish", "prawn", "egg", "rice",
-    "noodles", "pizza", "burger", "roll", "thali", "curry", "dal", "naan", "roti", "paratha",
-    "samosa", "chaat", "momos", "soup", "salad", "sandwich", "pasta", "kebab", "tikka",
-}
 _NUMBER_WORDS = r"(?:\d+|one|two|three|four|five|six|ek|do|teen)"
 _MANAGE_WORDS = {"track", "tracking", "status", "where", "cancel", "cart", "delivered",
                  "history", "profile", "address", "budget", "allergy", "allergies"}

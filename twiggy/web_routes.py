@@ -6,7 +6,6 @@ It talks to the same JSON API as everything else, signed in by the session cooki
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from collections.abc import AsyncIterator
 
@@ -16,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import orders
 from .config import ROOT_DIR
-from .web import Caller, current_user
+from .web import Caller, current_user, sse_event
 
 WEB_DIR = ROOT_DIR / "web"
 
@@ -36,10 +35,6 @@ KEEPALIVE_SECONDS = 15
 def index() -> FileResponse:
     return FileResponse(WEB_DIR / "index.html", media_type="text/html", headers={
         "Content-Security-Policy": CONTENT_SECURITY_POLICY, "Cache-Control": "no-cache"})
-
-
-def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @router.get("/api/orders/{order_id}/events")
@@ -65,7 +60,7 @@ async def order_events(order_id: str, request: Request,
             now = time.monotonic()
             if order["status"] != last_status:
                 last_status, last_sent = order["status"], now
-                yield _sse("status", order)
+                yield sse_event("status", order)
             elif now - last_sent >= KEEPALIVE_SECONDS:   # keeps proxies from closing a quiet stream
                 last_sent = now
                 yield ": keepalive\n\n"
@@ -74,7 +69,7 @@ async def order_events(order_id: str, request: Request,
                 break
             await asyncio.sleep(interval)
             order = await run_in_threadpool(read)
-        yield _sse("end", {})
+        yield sse_event("end", {})
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"X-Accel-Buffering": "no"})
