@@ -1,7 +1,7 @@
 // The side panels: live cart, order tracking, past orders and the profile form.
 import { $, el, api, rupees } from "./dom.js";
 
-let hooks = { send() {}, note() {}, onTrack() {} };
+let hooks = { send() {}, note() {}, onTrack() {}, onProfileSaved() {} };
 export function initPanels(callbacks) { hooks = callbacks; }
 
 // --- cart ---------------------------------------------------------------------
@@ -231,6 +231,7 @@ export function initProfileForm() {
         setTimeout(() => { saveBtn.textContent = "Save profile"; }, 2000);
       }
       refreshCart();
+      if (hooks.onProfileSaved) hooks.onProfileSaved();
     } catch (error) {
       status.className = "form-status bad";
       status.textContent = error.message;

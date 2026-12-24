@@ -12,8 +12,10 @@ const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A ligh
 const CONVERSATION_KEY = "twiggy.conversation";
 const IDEA_KEY = "twiggy.idea";
 const GROUP_CODE_KEY = "twiggy.groupCode";
+const SUGGESTIONS_KEY = "twiggy.suggestions";
 
 let conversationId = sessionStorage.getItem(CONVERSATION_KEY);
+let userId = null;
 let userName = "";
 let busy = false;
 
@@ -110,7 +112,10 @@ function showReply({ bubble, body }, data) {
   if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview, send));
   if (data.kind === "second_yes") bubble.append(answerButtons(send));
-  if (data.order) trackOrder(data.order);
+  if (data.order) {
+    clearSuggestionsCache();
+    trackOrder(data.order);
+  }
   setActiveChat(conversationId);
   refreshHistory();            // a new chat appears in the sidebar; this one moves to the top
   speak(data.reply);
@@ -252,29 +257,52 @@ function fixedIdeas() {
     el("button", { type: "button", class: "chip", text: idea, onclick: () => send(idea) })));
 }
 
+function clearSuggestionsCache() {
+  sessionStorage.removeItem(SUGGESTIONS_KEY);
+}
+
+function readCachedSuggestions() {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(SUGGESTIONS_KEY) || "null");
+    if (parsed && parsed.user_id === userId && parsed.ideas) return parsed.ideas;
+  } catch { /* ignore corrupt cache */ }
+  return null;
+}
+
+function renderSuggestions(ideas) {
+  const weather = ideas.weather && ideas.weather.condition !== "pleasant" ? ` ${ideas.weather.summary}.` : "";
+  const usual = ideas.usual;
+  $("#chips-label").textContent = `${ideas.greeting}!${weather} It's time for ${ideas.label}. `
+    + (usual ? `Want your usual from ${usual.restaurant_name}, or one of these?` : "Picks that fit your profile:");
+  const chips = [];
+  if (usual) {
+    chips.push(el("button", { type: "button", class: "chip usual",
+      title: `Ordered ${usual.times_ordered} ${usual.times_ordered === 1 ? "time" : "times"} before`,
+      text: `Your usual: ${usual.dish_name} · ${rupees(usual.price)}`,
+      onclick: () => send(`Order my usual: ${usual.dish_name} from ${usual.restaurant_name}`) }));
+  }
+  for (const dish of ideas.suggestions) {
+    chips.push(el("button", { type: "button", class: "chip", title: dish.why,
+      text: `${dish.name} · ${rupees(dish.price)}`,
+      onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) }));
+  }
+  $("#chips").replaceChildren(...chips);
+}
+
 async function loadSuggestions() {
+  const cached = readCachedSuggestions();
+  if (cached) renderSuggestions(cached);
   try {
     const ideas = await api("/api/suggestions?count=3");
-    if (!ideas.suggestions.length && !ideas.usual) return fixedIdeas();
-    const weather = ideas.weather && ideas.weather.condition !== "pleasant" ? ` ${ideas.weather.summary}.` : "";
-    const usual = ideas.usual;
-    $("#chips-label").textContent = `${ideas.greeting}!${weather} It's time for ${ideas.label}. `
-      + (usual ? `Want your usual from ${usual.restaurant_name}, or one of these?` : "Picks that fit your profile:");
-    const chips = [];
-    if (usual) {
-      chips.push(el("button", { type: "button", class: "chip usual",
-        title: `Ordered ${usual.times_ordered} ${usual.times_ordered === 1 ? "time" : "times"} before`,
-        text: `Your usual: ${usual.dish_name} · ${rupees(usual.price)}`,
-        onclick: () => send(`Order my usual: ${usual.dish_name} from ${usual.restaurant_name}`) }));
+    if (!ideas.suggestions.length && !ideas.usual) {
+      clearSuggestionsCache();
+      if (!$("#chips").hidden) fixedIdeas();
+      return;
     }
-    for (const dish of ideas.suggestions) {
-      chips.push(el("button", { type: "button", class: "chip", title: dish.why,
-        text: `${dish.name} · ${rupees(dish.price)}`,
-        onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) }));
-    }
-    $("#chips").replaceChildren(...chips);
+    try { sessionStorage.setItem(SUGGESTIONS_KEY, JSON.stringify({ user_id: userId, ideas })); } catch { /* quota */ }
+    if (!$("#chips").hidden) renderSuggestions(ideas);
   } catch {
-    fixedIdeas();
+    if (!cached && !$("#chips").hidden) fixedIdeas();
   }
 }
 
@@ -318,6 +346,7 @@ function showLanding() {
 }
 
 async function enter(account) {
+  userId = account.user.id;
   userName = account.user.name || "";
   const label = account.user.name || account.user.email;
   $("#who").textContent = label;
@@ -381,8 +410,10 @@ $("#auth-form").addEventListener("submit", async (event) => {
 
 $("#logout").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* already signed out */ }
+  userId = null;
   conversationId = null;
   sessionStorage.removeItem(CONVERSATION_KEY);
+  clearSuggestionsCache();
   stopSpeaking();
   stopGroup();
   clearHistory();
@@ -396,16 +427,16 @@ initPanels({
   send,
   note,
   onTrack: () => { setPanel("chat"); setSideTab("cart"); },
+  onProfileSaved: () => { clearSuggestionsCache(); if (!$("#chips").hidden) loadSuggestions(); },
 });
 initHistory({ open: openChat, removed: newChat });
 initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });
 initGroup({
   note,
-  placed: (order) => { setPanel("chat"); setSideTab("cart"); trackOrder(order); },
+  placed: (order) => { clearSuggestionsCache(); setPanel("chat"); setSideTab("cart"); trackOrder(order); },
   onJoin: () => { setPanel("chat"); setSideTab("group"); },
 });
 initProfileForm();
-fixedIdeas();
 setMode("login");
 try {
   await enter(await api("/api/auth/me"));
