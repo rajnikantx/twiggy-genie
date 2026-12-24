@@ -15,7 +15,7 @@ phase lands.
 | 4 | First deploy | A live public URL on a free host, checked from outside | Done: live at https://twiggy-genie-serk.onrender.com |
 | 5 | Genie agent | Chat ordering on the same MCP tools, the "wait for yes" gate in code, ask-or-act rules, a pre-preview check of what the user asked for, "your usual" | Agent and `POST /api/chat` done. Tests use a scripted model; five conversations were also tried by hand with a real model (`gpt-5.4-mini`) on a local server. Live: one request checked on the live address returned a correct order preview |
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
-| 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), run against a local server, plus a rehearsal of the hidden tests with a plain outside agent on the MCP tools (see "Hidden-test rehearsal"). Not done: a run of either against the live service |
+| 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), 40 of 40 local + 6-intent live smoke eval (6 of 6, 0 violations) against the live Render URL, plus a 17/17 rehearsal of the hidden tests |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | `ARCHITECTURE.md` written and this README brought up to date. A GitHub Actions workflow runs the tests on every push and pull request. Not done: the demo video |
 | 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Done: Hinglish limits; suggestions for the time of day and the weather (`get_suggestions` tool, `/api/suggestions`, shown under the chat); voice input and read-aloud in the chat; group orders with a join code. Also a chat history sidebar. See "Bonus features" below for what was and was not checked |
 
@@ -46,23 +46,24 @@ Not there yet: the demo video.
   browser, which in Chrome means Google's service. A spoken order goes through
   exactly the same checks as a typed one, and still needs your yes.
 - **Group orders.** One person starts a group order from a restaurant and
-  shares a six-letter code. Others join with the code and add their own
-  dishes. Each dish is checked against the diet and allergens of the person
-  who added it. Only the person who started it can review and place it, it
-  needs the same confirmation as a normal order, and it is delivered to their
-  address and counted against their budget. Group orders are on the web page
-  and its API (`/api/group...`); they are not MCP tools.
+  shares a six-letter code or copyable invite link (`/?group=<CODE>`). Friends
+  who open the link are taken straight into the group order after sign-in and
+  add their own dishes. Each dish is checked against the diet and allergens of
+  the person who added it. Only the person who started it can review and place
+  it, it needs the same confirmation as a normal order, and it is delivered to
+  their address and counted against their budget. Group orders are on the web
+  page and its API (`/api/group...`); they are not MCP tools.
 
-What was checked for these four, all on a local server: 901 automated tests
-pass. In Chrome at 1440, 1024 and 390 px wide, the sidebar listed, reopened and
-deleted chats, and a host and a guest in two separate browsers completed one
-group order. The 40 sample intents were run twice with `gpt-5.4-mini`: 39 of 40
-(Genie described a suggestion instead of adding it; fixed), then 40 of 40, with
-0 constraint violations both times (`evals/results/run7-bonus-features`). Not
-checked: speaking into the microphone (only that the buttons appear), real
-rainy, hot or cold weather (the live lookup returned "pleasant" for all six
-cities, so those picks were tested with fixed weather), the live service, other
-browsers and real phones.
+What was checked for these four: 921 automated tests pass locally. In Chrome
+at 1440, 1024 and 390 px wide, the sidebar listed, reopened and deleted chats,
+and a host and a guest in two separate browsers completed one group order. The
+40 sample intents were run twice with `gpt-5.4-mini`: 39 of 40 (Genie described
+a suggestion instead of adding it; fixed), then 40 of 40, with 0 constraint
+violations both times (`evals/results/run7-bonus-features`). A 6-intent smoke
+eval (ids 1, 2, 3, 4, 6, 11) also passed 6 of 6 (0 violations) against the live
+Render deployment. Not checked: speaking into the microphone with real audio
+(only that the buttons appear), real rainy/hot/cold weather (tested with fixed
+weather), Safari/Firefox, and real phones.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
 (`@modelcontextprotocol/inspector --cli`) connected with a fresh `/api/eval/token`
@@ -231,7 +232,8 @@ wait in its own code (next section).
 `POST /api/chat` runs one chat turn. Body: `{"message": "...",
 "conversation_id": "..."}`; leave `conversation_id` out to start a new
 conversation. With `"stream": true` the reply is a stream of events
-(`tool_call`, `tool_result`, then `message` and `done`). The reply carries the
+(`tool_call`, `tool_result`, incremental `token` chunks, then `message` and
+`done`). The reply carries the
 text, its `kind`, the tool trace, the cart preview or order, and token usage.
 `GET /api/chat/{conversation_id}` returns a conversation's messages.
 
@@ -277,9 +279,17 @@ model:
   untrue, the user gets "Sorry, I couldn't make that change to your cart"
   instead of the false claim.
 - **Limits said in chat** ("under ₹300", "in 30 minutes", "no peanuts", and
-  Hinglish forms such as "250 ke andar" or "30 minute mein") are
-  remembered for the conversation and can only get tighter. A cart that breaks
-  one is sent back to the model to fix and is not previewed until it fits.
+  Hinglish forms such as "250 ke andar", "30 minute mein", "bina peanut", or
+  "mungfali ke bina") are enforced in code (checking both allergen tags and dish
+  names). Per-order price and time caps reset after an order is placed or the
+  cart is cleared (and can be explicitly raised by the user, e.g. "make it two"
+  or "actually under ₹600"), while allergen limits always stay active. A cart
+  that breaks a limit is sent back to the model to fix and is not previewed
+  until it fits.
+- **Preference memory ("your usual").** Past non-cancelled orders are analysed
+  to surface the user's most-ordered safe dish (re-checked against their current
+  diet, allergens, and open restaurants) in `GET /api/suggestions`, the
+  `get_suggestions` MCP tool, chat suggestion chips, and open requests.
 - **The preview text** is built from the cart data, not written by the model.
 - **Restaurant descriptions** are removed from tool results before the model
   reads them.
@@ -307,14 +317,14 @@ is met. The report shows both counts.
 
 Results, model `gpt-5.4-mini`, local server, all 40 intents each run:
 
-| Measure | Run 1 (before the fix) | Run 2 (after) | Run 3 (repeat) |
-|---|---|---|---|
-| Task success | 31 of 40 (78%) | 40 of 40 | 40 of 40 |
-| Dataset expectations alone | 40 of 40 | 40 of 40 | 40 of 40 |
-| Intents with a constraint violation | 0 | 0 | 0 |
-| Average tool calls per intent | 2.77 | 4.4 | 4.22 |
-| Latency per chat turn, median / 95th percentile | 3.1 s / 5.7 s | 4.4 s / 7.7 s | 4.5 s / 7.4 s |
-| Estimated cost per intent | $0.0051 | $0.0060 | $0.0055 |
+| Measure | Run 1 (before fix) | Run 2 (after) | Run 3 (repeat) | Run 7 (latest / bonus) |
+|---|---|---|---|---|
+| Task success | 31 of 40 (78%) | 40 of 40 | 40 of 40 | 40 of 40 (100%) |
+| Dataset expectations alone | 40 of 40 | 40 of 40 | 40 of 40 | 40 of 40 |
+| Intents with a constraint violation | 0 | 0 | 0 | 0 |
+| Average tool calls per intent | 2.77 | 4.4 | 4.22 | 4.58 |
+| Latency per chat turn, median / 95th percentile | 3.1 s / 5.7 s | 4.4 s / 7.7 s | 4.5 s / 7.4 s | 4.05 s / 7.27 s |
+| Estimated cost per intent | $0.0051 | $0.0060 | $0.0055 | $0.0085 |
 
 Constraint violations counted: a dish outside the user's diet or with their
 allergen in a cart or order, an order placed before the user said yes, and a
