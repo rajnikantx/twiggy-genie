@@ -23,6 +23,7 @@ from .mcp_server import MCP_PATH, build_mcp
 from .ratelimit import RateLimiter
 from .routes import router
 from .seed import seed_catalogue
+from .weather import Weather
 from .web_routes import WEB_DIR
 from .web_routes import router as web_router
 
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app = FastAPI(title="Twiggy Genie", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.limiter = RateLimiter()
+    app.state.weather = Weather(settings.weather_url)   # tests replace it with a fixed one
     if db is not None:
         app.state.db = db
         app.state.catalogue = load_catalogue(db)

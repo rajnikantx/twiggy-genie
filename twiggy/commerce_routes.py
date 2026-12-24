@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from . import accounts, carts, orders
+from . import accounts, carts, groups, orders
 from .catalogue import get_menu, search_restaurants
 from .errors import ApiError
 from .suggestions import suggest
@@ -88,8 +88,100 @@ def menu(restaurant_id: str, request: Request, caller: Caller = Depends(current_
 def suggestions(request: Request, caller: Caller = Depends(current_user)) -> dict:
     """Dishes for the time of day. Optional: meal, count."""
     q = request.query_params
-    return suggest(request.app.state.catalogue, _profile(request, caller),
-                   meal=q.get("meal"), count=q.get("count"))
+    profile = _profile(request, caller)
+    return suggest(request.app.state.catalogue, profile, meal=q.get("meal"), count=q.get("count"),
+                   weather=request.app.state.weather.for_city(profile.get("city")))
+
+
+# --- group orders -------------------------------------------------------------
+
+@router.get("/api/group")
+def read_group(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """The group order the caller is in, or the one that just closed."""
+    state = request.app.state
+    with state.db.connection() as conn:
+        group = groups.view_group(conn, state.catalogue, caller.id)
+        return {"group": group,
+                "last": None if group else groups.last_closed(conn, caller.id)}
+
+
+@router.post("/api/group", status_code=201)
+def start_group(request: Request, caller: Caller = Depends(current_user),
+                body: dict = Depends(json_object)) -> dict:
+    """Body: {"restaurant_id": "R001"}. The caller becomes the host."""
+    state = request.app.state
+    state.limiter.check(f"group:{caller.id}", limit=20, window_seconds=600)
+    with state.db.connection() as conn:
+        return {"group": groups.create_group(
+            conn, state.catalogue, caller.id, _first(body, "restaurant_id", "restaurantId"))}
+
+
+@router.post("/api/group/join")
+def join_group(request: Request, caller: Caller = Depends(current_user),
+               body: dict = Depends(json_object)) -> dict:
+    """Body: {"code": "ABC234"}. Wrong codes are limited, so codes cannot be guessed."""
+    state = request.app.state
+    state.limiter.check(f"group-join:{caller.id}", limit=10, window_seconds=600)
+    with state.db.connection() as conn:
+        return {"group": groups.join_group(conn, state.catalogue, caller.id, body.get("code"))}
+
+
+@router.post("/api/group/leave")
+def leave_group(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    with request.app.state.db.connection() as conn:
+        return groups.leave_group(conn, caller.id)
+
+
+@router.get("/api/group/menu")
+def group_menu(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """The group's restaurant menu, with each dish judged against the CALLER's profile."""
+    state = request.app.state
+    with state.db.connection() as conn:
+        group = groups.view_group(conn, state.catalogue, caller.id)
+        if group is None:
+            raise ApiError(404, "NO_GROUP_ORDER", "You are not in a group order.")
+        profile = accounts.get_profile(conn, caller.id)
+    return get_menu(state.catalogue, profile, group["restaurant"]["id"])
+
+
+@router.post("/api/group/items")
+def add_group_item(request: Request, caller: Caller = Depends(current_user),
+                   body: dict = Depends(json_object)) -> dict:
+    state = request.app.state
+    quantity = _first(body, "quantity", "qty")
+    with state.db.connection() as conn:
+        return {"group": groups.add_item(
+            conn, state.catalogue, caller.id, _first(body, "dish_id", "dishId"),
+            1 if quantity is None else quantity)}
+
+
+@router.put("/api/group/items/{dish_id}")
+def set_group_item(dish_id: str, request: Request, caller: Caller = Depends(current_user),
+                   body: dict = Depends(json_object)) -> dict:
+    """Change or remove (quantity 0) one of the caller's own dishes."""
+    state = request.app.state
+    with state.db.connection() as conn:
+        return {"group": groups.set_item(conn, state.catalogue, caller.id, dish_id,
+                                         _first(body, "quantity", "qty"))}
+
+
+@router.post("/api/group/preview")
+def preview_group(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    state = request.app.state
+    with state.db.connection() as conn:
+        return groups.preview_group(conn, state.catalogue, caller.id)
+
+
+@router.post("/api/group/place", status_code=201)
+def place_group(request: Request, caller: Caller = Depends(current_user),
+                body: dict = Depends(json_object)) -> dict:
+    """Body: {"confirmation_id": "...", "acknowledge_high_value": false}. Host only."""
+    state = request.app.state
+    with state.db.connection() as conn:
+        return groups.place_group(
+            conn, state.catalogue, caller.id, _first(body, "confirmation_id", "confirmationId"),
+            acknowledge_high_value=body.get("acknowledge_high_value") is True,
+            speed=_speed(request))
 
 
 # --- cart --------------------------------------------------------------------

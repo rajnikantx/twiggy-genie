@@ -27,6 +27,15 @@ LABELS = {"breakfast": "breakfast", "lunch": "lunch", "snacks": "an evening snac
           "dinner": "dinner", "late_night": "a late-night bite"}
 DEFAULT_COUNT, MAX_COUNT = 4, 8
 
+# weather -> (cuisines to look in, extra search filters). "pleasant" changes nothing.
+WEATHER_PICKS: dict[str, tuple[tuple[str, ...], dict[str, int]]] = {
+    "rainy": (("Street Food", "Chinese", "North Indian"), {"min_spice": 2}),   # hot and spicy
+    "hot": (("Healthy", "Desserts", "South Indian"), {"max_spice": 2}),        # light and mild
+    "cold": (("Biryani", "North Indian", "Chinese"), {"min_spice": 3}),        # warming
+}
+WEATHER_WHY = {"rainy": "Good for a rainy day", "hot": "Light for a hot day",
+               "cold": "Warming for a chilly day"}
+
 
 def meal_at(now: datetime) -> str:
     """The meal for a moment in time, judged on the clock in India."""
@@ -39,8 +48,13 @@ def meal_at(now: datetime) -> str:
 
 
 def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = None,
-            count: Any = None, now: datetime | None = None) -> dict:
-    """Up to `count` dishes for the current meal, at most one per restaurant."""
+            count: Any = None, now: datetime | None = None,
+            weather: Mapping[str, Any] | None = None) -> dict:
+    """Up to `count` dishes for the current meal, at most one per restaurant.
+
+    With `weather` (from `Weather.for_city`), up to half of them are chosen for
+    the weather: spicy street food in the rain, light dishes in the heat.
+    """
     now = now or datetime.now(timezone.utc)
     if meal in (None, ""):
         meal = meal_at(now)
@@ -55,23 +69,35 @@ def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = Non
     _, greeting, cuisines = MEALS[meal]
     budget = profile.get("budget")
 
-    picks: list[dict] = []
     seen: set[str] = set()
-    for with_budget in ((True, False) if budget else (False,)):
-        for cuisine in cuisines:
-            found = search_restaurants(catalogue, profile, cuisine=cuisine, sort="rating", limit=5,
-                                       max_price=budget if with_budget else None)
-            for restaurant in found["restaurants"]:
-                if restaurant["id"] in seen or not restaurant["matching_dishes"]:
-                    continue
-                seen.add(restaurant["id"])
-                dish = restaurant["matching_dishes"][0]
-                picks.append({**dish, "restaurant_id": restaurant["id"],
-                              "restaurant_name": restaurant["name"], "cuisine": restaurant["cuisine"]})
-        if len(picks) >= wanted:
-            break
-    picks.sort(key=lambda p: (-p["rating"], p["price"], p["id"]))
-    picks = picks[:wanted]
+
+    def gather(in_cuisines: tuple[str, ...], how_many: int, why: str, **filters: int) -> list[dict]:
+        found_picks: list[dict] = []
+        for with_budget in ((True, False) if budget else (False,)):
+            for cuisine in in_cuisines:
+                found = search_restaurants(
+                    catalogue, profile, cuisine=cuisine, sort="rating", limit=5,
+                    max_price=budget if with_budget else None, **filters)
+                for restaurant in found["restaurants"]:
+                    if restaurant["id"] in seen or not restaurant["matching_dishes"]:
+                        continue
+                    seen.add(restaurant["id"])
+                    dish = restaurant["matching_dishes"][0]
+                    found_picks.append({
+                        **dish, "restaurant_id": restaurant["id"],
+                        "restaurant_name": restaurant["name"], "cuisine": restaurant["cuisine"],
+                        "why": why})
+            if len(found_picks) >= how_many:
+                break
+        found_picks.sort(key=lambda p: (-p["rating"], p["price"], p["id"]))
+        return found_picks[:how_many]
+
+    picks: list[dict] = []
+    condition = (weather or {}).get("condition")
+    if condition in WEATHER_PICKS and wanted > 1:
+        weather_cuisines, filters = WEATHER_PICKS[condition]
+        picks += gather(weather_cuisines, (wanted + 1) // 2, WEATHER_WHY[condition], **filters)
+    picks += gather(cuisines, wanted - len(picks), f"Popular for {LABELS[meal]}")
 
     notes = []
     if not picks:
@@ -80,6 +106,7 @@ def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = Non
         notes.append(f"Some suggestions cost more than the user's budget of ₹{budget}.")
     return {"meal": meal, "label": LABELS[meal], "greeting": greeting,
             "local_time": now.astimezone(IST).strftime("%H:%M"), "city": profile.get("city"),
+            "weather": dict(weather) if weather else None,
             "suggestions": picks, "notes": notes}
 
 
@@ -89,4 +116,8 @@ def as_sentence(result: Mapping[str, Any]) -> str:
         return ""
     names = "; ".join(f"{p['name']} from {p['restaurant_name']} (₹{p['price']})"
                       for p in result["suggestions"][:3])
-    return f"It's time for {result['label']}. Popular picks that fit your profile: {names}."
+    weather = result.get("weather")
+    lead = f"It's time for {result['label']}."
+    if weather and weather["condition"] in WEATHER_PICKS:
+        lead = f"{weather['summary']}, and it's time for {result['label']}."
+    return f"{lead} Popular picks that fit your profile: {names}."

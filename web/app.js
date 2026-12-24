@@ -1,6 +1,9 @@
 // Twiggy Genie: sign-in, the chat with its tool trace, and the glue to the panels.
 import { $, el, api, streamChat, rupees } from "./dom.js";
 import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm } from "./panels.js";
+import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
+import { initVoice, speak, stopSpeaking } from "./voice.js";
+import { initGroup, startGroup, stopGroup } from "./group.js";
 
 const TOOL_LABELS = {
   search_restaurants: "Searching restaurants", get_menu: "Reading a menu",
@@ -9,7 +12,7 @@ const TOOL_LABELS = {
   view_cart: "Checking the cart", preview_order: "Preparing the order preview",
   place_order: "Placing the order", track_order: "Tracking the order",
   cancel_order: "Cancelling the order", get_order_history: "Looking at past orders",
-  get_profile: "Reading your profile",
+  get_profile: "Reading your profile", get_suggestions: "Picking ideas for right now",
 };
 const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
 const CONVERSATION_KEY = "twiggy.conversation";
@@ -123,6 +126,9 @@ function showReply({ bubble, body }, data) {
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview));
   if (data.kind === "second_yes") bubble.append(answerButtons());
   if (data.order) trackOrder(data.order);
+  setActiveChat(conversationId);
+  refreshHistory();            // a new chat appears in the sidebar; this one moves to the top
+  speak(data.reply);
 }
 
 function setBusy(value) {
@@ -190,10 +196,13 @@ async function restoreConversation(name) {
   if (conversationId) {
     try {
       const saved = await api(`/api/chat/${encodeURIComponent(conversationId)}`);
+      let last = null;
       for (const message of saved.messages) {
-        const added = addMessage(message.role === "user" ? "user" : "genie", message.content);
-        for (const step of message.trace || []) addStep(added.bubble, step, step);
+        last = addMessage(message.role === "user" ? "user" : "genie", message.content);
+        for (const step of message.trace || []) addStep(last.bubble, step, step);
       }
+      // An order that was still waiting for a yes can be answered after coming back.
+      if (saved.awaiting_confirmation && last) last.bubble.append(answerButtons());
       restored = saved.messages.length > 0;
     } catch {
       conversationId = null;
@@ -205,6 +214,27 @@ async function restoreConversation(name) {
   }
   showIdeas(!restored);
   if (!restored) loadSuggestions();
+  setActiveChat(restored ? conversationId : null);
+}
+
+// Open one of the past chats from the sidebar.
+async function openChat(id) {
+  if (busy) return;
+  stopSpeaking();
+  conversationId = id;
+  sessionStorage.setItem(CONVERSATION_KEY, id);
+  await restoreConversation(userName);
+  $("#msg").focus();
+}
+
+async function newChat() {
+  if (busy) return;
+  stopSpeaking();
+  setHistoryOpen(false);
+  conversationId = null;
+  sessionStorage.removeItem(CONVERSATION_KEY);
+  await restoreConversation(userName);
+  $("#msg").focus();
 }
 
 // --- ideas under the chat: dishes for the time of day, or a few fixed ones ----------
@@ -224,9 +254,10 @@ async function loadSuggestions() {
   try {
     const ideas = await api("/api/suggestions?count=3");
     if (!ideas.suggestions.length) return fixedIdeas();
-    $("#chips-label").textContent = `${ideas.greeting}! It's time for ${ideas.label}. Picks that fit your profile:`;
+    const weather = ideas.weather && ideas.weather.condition !== "pleasant" ? ` ${ideas.weather.summary}.` : "";
+    $("#chips-label").textContent = `${ideas.greeting}!${weather} It's time for ${ideas.label}. Picks that fit your profile:`;
     $("#chips").replaceChildren(...ideas.suggestions.map((dish) =>
-      el("button", { type: "button", class: "chip", text: `${dish.name} · ${rupees(dish.price)}`,
+      el("button", { type: "button", class: "chip", title: dish.why, text: `${dish.name} · ${rupees(dish.price)}`,
         onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) })));
   } catch {
     fixedIdeas();
@@ -274,8 +305,10 @@ async function enter(account) {
   setView("app");
   fillProfile(account.profile);
   await restoreConversation(userName);
+  refreshHistory();
   refreshCart();
   resumeOrder();
+  startGroup();
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
   sessionStorage.removeItem(IDEA_KEY);
@@ -294,13 +327,7 @@ for (const button of document.querySelectorAll("[data-idea]")) {
 }
 $("#mcp-url").textContent = location.origin + "/mcp";
 
-$("#new-chat").addEventListener("click", async () => {
-  if (busy) return;
-  conversationId = null;
-  sessionStorage.removeItem(CONVERSATION_KEY);
-  await restoreConversation(userName);
-  $("#msg").focus();
-});
+$("#new-chat").addEventListener("click", newChat);
 
 $("#auth-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -330,12 +357,18 @@ $("#logout").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* already signed out */ }
   conversationId = null;
   sessionStorage.removeItem(CONVERSATION_KEY);
+  stopSpeaking();
+  stopGroup();
+  clearHistory();
   showLanding();
 });
 
 // --- start ----------------------------------------------------------------------
 
 initPanels({ send, note });
+initHistory({ open: openChat, removed: newChat });
+initVoice({ onText: (text) => { $("#msg").value = ""; send(text); } });
+initGroup({ note, placed: trackOrder });
 initProfileForm();
 fixedIdeas();
 setMode("login");

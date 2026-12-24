@@ -409,12 +409,14 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
                         "Leave empty to use the current time in India.")] = None,
         count: Annotated[int, Field(ge=1, le=8, description="How many dishes.")] = 4,
     ) -> SuggestionsResult:
-        """Dishes that suit the time of day (breakfast in the morning, dinner at night),
-        from open restaurants in the user's city, already filtered for their diet and
-        allergens. Use it when the user wants ideas and has not said what they feel like."""
+        """Dishes that suit the time of day (breakfast in the morning, dinner at night) and
+        the current weather in the user's city (spicy in the rain, light in the heat), from
+        open restaurants, already filtered for their diet and allergens. Each dish says why
+        it was picked. Use it when the user wants ideas and has not said what they feel like."""
         def work(conn: psycopg.Connection, user_id: int) -> dict:
-            return core_suggest(state.catalogue, accounts.get_profile(conn, user_id),
-                                meal=meal, count=count)
+            profile = accounts.get_profile(conn, user_id)
+            return core_suggest(state.catalogue, profile, meal=meal, count=count,
+                                weather=state.weather.for_city(profile.get("city")))
         return await _run(ctx, "get_suggestions", SuggestionsResult, work)
 
     # --- profile -------------------------------------------------------------

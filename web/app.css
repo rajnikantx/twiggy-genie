@@ -7,7 +7,7 @@
   --accent: #FC8019; --accent-strong: #B84A00;
   --brand-from: #C2410C; --brand-to: #C81E2B; --brand-foreground: #FFFFFF;
   --brand-glow: rgba(255, 255, 255, .08); --brand-line: rgba(255, 255, 255, .6);
-  --bar: rgba(255, 247, 241, .92);
+  --bar: rgba(255, 247, 241, .92); --scrim: rgba(31, 20, 16, .45);
   --muted: #FFEBDD; --muted-foreground: #6B4A3A;
   --border: #EBD3C3; --input-border: #A87C64; --ring: #C2410C;
   --success: #0F7B3F; --success-foreground: #FFFFFF;
@@ -26,7 +26,7 @@
   --accent: #FF9A3D; --accent-strong: #FFA35C;
   --brand-from: #9A3412; --brand-to: #8F1620; --brand-foreground: #FFFFFF;
   --brand-glow: rgba(255, 255, 255, .08); --brand-line: rgba(255, 255, 255, .5);
-  --bar: rgba(20, 13, 10, .92);
+  --bar: rgba(20, 13, 10, .92); --scrim: rgba(0, 0, 0, .6);
   --muted: #2C1C16; --muted-foreground: #D6B6A4;
   --border: #4A3228; --input-border: #8A6552; --ring: #FFB37A;
   --success: #4ADE80; --success-foreground: #06250F;
@@ -106,10 +106,10 @@ body:not([data-view="app"]) .only-app { display: none; }
 /* --- cards and forms --- */
 .card { background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: var(--radius-l); padding: 24px; box-shadow: var(--shadow); }
 /* Forms and panels space their children with one gap, so the rhythm is even. */
-form:not(.composer), .preview, #cart, #order { display: flex; flex-direction: column; }
+form:not(.composer), .preview, #cart, #order, #group { display: flex; flex-direction: column; }
 form:not(.composer) { gap: 16px; }
-.preview, #cart, #order { gap: 12px; }
-.preview > *, #cart > *, #order > * { margin: 0; }
+.preview, #cart, #order, #group { gap: 12px; }
+.preview > *, #cart > *, #order > *, #group > * { margin: 0; }
 .field { min-width: 0; flex: 1; }
 .field-row { display: flex; gap: 12px; }
 label, legend { font-size: 15px; font-weight: 600; }
@@ -215,9 +215,39 @@ input[aria-invalid="true"] { border-color: var(--error); }
 
 /* --- app layout --- */
 .layout {
-  flex: 1; min-height: 0; width: 100%; max-width: 1240px; margin: 0 auto; padding: 24px;
-  display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px;
+  flex: 1; min-height: 0; width: 100%; max-width: 1560px; margin: 0 auto; padding: 24px;
+  display: grid; grid-template-columns: 264px minmax(0, 1fr) 372px; gap: 24px;
 }
+
+/* --- chat history sidebar --- */
+.history { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 16px; overflow: hidden; }
+.history-title { margin: 8px 0 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
+.chat-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; }
+.chat-row { display: flex; align-items: center; border-radius: var(--radius-m); transition: background-color var(--fast); }
+.chat-row:hover, .chat-row.active { background: var(--muted); }
+.chat-open { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 6px 8px; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+.chat-row-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-row.active .chat-row-title { font-weight: 700; }
+.chat-row-when { font-size: 13px; color: var(--muted-foreground); }
+.chat-delete { flex: none; width: 44px; height: 44px; border: 0; border-radius: var(--radius-m); background: transparent; color: var(--muted-foreground); font: inherit; font-size: 20px; cursor: pointer; }
+.chat-delete:hover { color: var(--error); }
+.history-toggle, .scrim { display: none; }
+
+/* --- voice --- */
+.voice-status { margin: 0; padding: 0 24px 8px; font-size: 13px; color: var(--muted-foreground); }
+.voice-status:empty { display: none; }
+.mic { min-width: 44px; padding: 8px 12px; }
+.mic-icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mic.listening { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+/* --- group order --- */
+.group-code { font-size: 15px; }
+.group-code strong { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 20px; letter-spacing: .12em; color: var(--primary); }
+.member { border-top: 1px solid var(--border); padding-top: 8px; }
+.member-name { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 15px; }
+.member-name span, .qty { color: var(--muted-foreground); }
+.qty { min-width: 44px; text-align: center; }
+form.group-add { flex-direction: row; align-items: flex-end; gap: 8px; }
 .chat { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
 .chat-title { flex: 1; min-width: 0; }
 .chat-title h1 { font-size: 17px; margin: 0; }
@@ -288,6 +318,20 @@ input[aria-invalid="true"] { border-color: var(--error); }
 details > summary { cursor: pointer; font-size: 20px; font-weight: 700; padding: 8px 0; }
 details[open] > summary { margin-bottom: 12px; }
 
+/* Below a wide desktop the chat list becomes a drawer, opened by the "Chats" button. */
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 372px; }
+  .history {
+    position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(320px, 86vw);
+    border-radius: 0; border-width: 0 1px 0 0; box-shadow: var(--shadow-lift);
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform var(--standard), visibility var(--standard);
+  }
+  body[data-history="open"] .history { transform: none; visibility: visible; }
+  .history-toggle { display: inline-flex; }
+  .scrim { display: block; position: fixed; z-index: 20; inset: 0; border: 0; padding: 0; background: var(--scrim); cursor: pointer; }
+}
+
 /* Tablet and phone: one column; the chat keeps its own height so the message
    box stays in view and the messages scroll inside it. */
 @media (max-width: 900px) {
@@ -330,7 +374,9 @@ details[open] > summary { margin-bottom: 12px; }
   .messages { padding: 16px; }
   .msg { max-width: 94%; }
   .chips { padding: 0 16px 12px; }
-  .chips-label { padding: 0 16px 8px; }
+  .chips-label, .voice-status { padding: 0 16px 8px; }
+  .chat-head { gap: 8px; }
+  .chat-title p { display: none; }
   .composer { padding: 12px 16px; }
   .auth { padding: 16px 12px; }
   h1 { font-size: 24px; }
