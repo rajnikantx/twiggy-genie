@@ -65,10 +65,12 @@ cities, so those picks were tested with fixed weather), the live service, other
 browsers and real phones.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
-connected with a test token and listed the 13 tools it had then (there are 14 now), and its command-line mode
-also called `search_restaurants` successfully. Beyond that, only the official
-MCP Python client has run the full order flow. Claude Desktop and Cursor have
-not been tried.
+(`@modelcontextprotocol/inspector --cli`) connected with a fresh `/api/eval/token`
+bearer token, listed all 14 tools, and called `search_restaurants` live. The
+official MCP Python client also ran the full live order flow over Streamable HTTP
+(`list_tools` → `search_restaurants` → `add_to_cart` → `preview_order` →
+`place_order` → replay check `CONFIRMATION_ALREADY_USED` → `track_order` →
+`cancel_order`). Claude Desktop and Cursor have not been tried.
 
 ## Run it locally
 
@@ -404,8 +406,9 @@ search, and a full order through `/mcp` (refused without a token; diet refusal;
 preview, place, a refused second use of the confirmation id, track, cancel).
 
 Not checked on the live service: that rate limits count callers separately
-(it depends on how many entries the host's proxies add to `X-Forwarded-For`),
-and the keep-awake monitor in step 5, which is not set up yet.
+(it depends on how many entries the host's proxies add to `X-Forwarded-For`). A
+scheduled GitHub Actions workflow (`.github/workflows/keep-awake.yml`) pings
+`/readyz` every 10 minutes to keep the free service and database warm.
 
 The service is one web process plus a hosted Postgres. `render.yaml` describes
 the web service for Render's free plan; `.python-version` pins Python 3.15, the
