@@ -175,7 +175,7 @@ function renderOrdersList(list, items) {
   list.replaceChildren(...items.map((order) => {
     const dishes = order.items.map((item) => `${item.name}${item.quantity > 1 ? ` × ${item.quantity}` : ""}`).join(", ");
     const when = formatPlacedAt(order.placed_at);
-    const meta = [order.restaurant.name, when].filter(Boolean).join(" · ");
+    const meta = [order.restaurant.name, when, order.order_id].filter(Boolean).join(" · ");
     const active = !FINISHED.includes(order.status);
     return el("div", { class: "order-row" },
       el("div", { class: "order-row-main" },
