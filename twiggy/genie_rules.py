@@ -71,6 +71,11 @@ class Constraints:
             if allergen not in self.avoid_allergens:
                 self.avoid_allergens.append(allergen)
 
+    def reset_order_limits(self) -> None:
+        """Clear per-order price/time caps (e.g. after placing an order), keeping allergens."""
+        self.max_total = None
+        self.max_eta_minutes = None
+
     def to_dict(self) -> dict:
         return {"max_total": self.max_total, "max_eta_minutes": self.max_eta_minutes,
                 "avoid_allergens": list(self.avoid_allergens)}
@@ -91,6 +96,24 @@ _PRICE_HI = re.compile(r"(?:rs\.?|inr|₹)?\s*\b(\d{2,5})\s*(?:rs\.?|rupees?|rup
 _TIME_HI = re.compile(r"\b(\d{1,3})\s*(?:min|minute)s?\s*(?:mein|me|ke andar)\b")
 _AVOID = re.compile(r"\b(?:no|without|allergic to|allergy to|avoid|free of)\s+([a-z ]{3,30})"
                     r"|\b([a-z]+)[ -]free\b")
+_PRICE_OVERRIDE = re.compile(
+    r"\b(?:actually|instead|now|raise|increase|bump|make (?:it|the budget)|change budget|"
+    r"new budget|forget the budget|no budget|ab|koi budget nahi)\b")
+_ADD_MORE = re.compile(
+    r"\b(?:make it (?:\d+|two|three|four|five|six|double|do|teen)|double it|"
+    r"add (?:one more|another|a |an |\d+|two|three|more)|one more|ek aur|aur ek|also add)\b")
+
+
+def relaxes_price_limit(text: str, newly_extracted: Constraints) -> bool:
+    """True when the user intentionally raises/drops an earlier chat price cap.
+
+    Examples: "make it two", "add a lassi", "actually under ₹600", "no budget limit".
+    Allergen limits are never relaxed.
+    """
+    lowered = text.lower()
+    if newly_extracted.max_total is not None:
+        return bool(_PRICE_OVERRIDE.search(lowered))
+    return bool(_ADD_MORE.search(lowered) or re.search(r"\b(?:no budget|forget the budget)\b", lowered))
 
 
 def extract_constraints(text: str) -> Constraints:

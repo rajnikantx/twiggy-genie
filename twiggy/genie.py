@@ -151,7 +151,10 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
     state = dict(state or {})
     turn = _Turn(tools, emit or _silent)
     limits = rules.Constraints.from_dict(state.get("limits"))
-    limits.tighten(rules.extract_constraints(text))
+    newly_extracted = rules.extract_constraints(text)
+    if rules.relaxes_price_limit(text, newly_extracted):
+        limits.max_total = newly_extracted.max_total
+    limits.tighten(newly_extracted)
     state["limits"] = limits.to_dict()
     pending = state.pop("pending", None)
     asked_last_time = bool(state.pop("asked", False))
@@ -188,6 +191,8 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
                 "confirmation_id": pending["confirmation_id"],
                 "acknowledge_high_value": bool(pending["requires_second_yes"])})
             if ok:
+                limits.reset_order_limits()
+                state["limits"] = limits.to_dict()
                 return done(_order_text(data), "order", order=data)
             if data.get("code") in ("CART_CHANGED", "CONFIRMATION_EXPIRED"):
                 return await preview("That preview is no longer valid, so here is the current one.")
@@ -288,6 +293,10 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
                 else:
                     ok, data = await turn.call(call.name, call.arguments)
                     cart_changed = cart_changed or (ok and call.name in CART_TOOLS)
+                    if ok and call.name == "clear_cart":
+                        limits.reset_order_limits()
+                        limits.tighten(newly_extracted)
+                        state["limits"] = limits.to_dict()
                     if not ok and call.name in CART_TOOLS:
                         cart_error = str(data.get("code", "an error"))
                     looked = looked or call.name in ("search_restaurants", "get_menu")

@@ -450,3 +450,47 @@ def test_a_false_claim_never_reaches_the_user(genie, db):
     assert reply["kind"] == "message" and reply["reply"].startswith("Sorry, I couldn't make that change")
     assert "added" not in reply["reply"].lower()
     assert len(chat.script.seen) == 2 and chat.cart()["is_empty"] and orders(db) == []
+
+
+def test_doubling_quantity_or_raising_budget_is_not_blocked_by_an_earlier_price_cap(genie, db):
+    # Turn 1: Idli Sambar (D0005, ₹286) under ₹300.
+    # Turn 2: "make it two" (₹572) explicitly doubles the order and should preview.
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0005"})), say("Added Idli Sambar."),
+        calls(("update_cart_item", {"dish_id": "D0005", "quantity": 2})), say("Made it two."),
+    )
+    first = chat.send("idli sambar under ₹300, no peanuts")
+    assert first["kind"] == "preview" and first["preview"]["total"] == 286
+    doubled = chat.send("make it two")
+    assert doubled["kind"] == "preview" and doubled["preview"]["total"] == 572
+    # Chat allergen limit is STILL enforced even after relaxing price.
+    assert "avoid peanut" in chat.script.seen[-1]["messages"][0]["content"]
+
+
+def test_order_price_limit_resets_after_placing_an_order_while_allergens_stay(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0005"})), say("Added Idli Sambar."),
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Mysore Masala Dosa."),
+    )
+    assert chat.send("idli sambar under ₹300, no peanuts")["kind"] == "preview"
+    assert chat.send("yes")["kind"] == "order"
+    # Second order in the same chat (D0001 = ₹343) must not stay stuck at ₹300.
+    second = chat.send("a masala dosa please")
+    assert second["kind"] == "preview" and second["preview"]["total"] == 343
+    assert "avoid peanut" in chat.script.seen[-1]["messages"][0]["content"]
+    assert "total at most ₹300" not in chat.script.seen[-1]["messages"][0]["content"]
+
+
+def test_user_can_explicitly_raise_their_chat_budget(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added a dosa."),
+        say("That is the closest."), say("Nothing under 300."),
+        calls(("view_cart", {})), say("Your dosa is ₹343."),
+    )
+    blocked = chat.send("a dosa under ₹300")
+    assert blocked["kind"] == "message" and "above the ₹300" in blocked["reply"]
+    raised = chat.send("actually under ₹400, place it")
+    # Model still didn't call checkout, so let's confirm with "yes" on the cart:
+    assert raised["kind"] == "message"
+    previewed = chat.send("yes")
+    assert previewed["kind"] == "preview" and previewed["preview"]["total"] == 343

@@ -8,7 +8,7 @@ import pytest
 from tests.conftest import DATA_DIR
 from twiggy.genie_rules import (
     Constraints, cart_violations, clarifying_question, extract_constraints, is_no, is_yes,
-    render_preview, strip_descriptions,
+    relaxes_price_limit, render_preview, strip_descriptions,
 )
 
 INTENTS = {i["id"]: i for i in json.loads((DATA_DIR / "intents.json").read_text("utf-8"))}
@@ -73,6 +73,23 @@ def test_limits_only_ever_get_tighter_and_survive_a_round_trip():
     assert (limits.max_total, limits.max_eta_minutes) == (200, 30)
     assert Constraints.from_dict(limits.to_dict()) == limits
     assert Constraints.from_dict(None) == Constraints()
+    limits.reset_order_limits()
+    assert limits.to_dict() == {"max_total": None, "max_eta_minutes": None,
+                                "avoid_allergens": ["peanut", "dairy"]}
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("make it two", True),
+    ("add one more dosa", True),
+    ("actually under ₹600", True),
+    ("budget 500 instead", True),
+    ("no budget limit", True),
+    ("yes", False),
+    ("a dosa under ₹500", False),
+    ("no peanuts", False),
+])
+def test_price_limit_relaxation_rules(text, expected):
+    assert relaxes_price_limit(text, extract_constraints(text)) is expected
 
 
 def test_a_cart_is_checked_against_the_limits():
