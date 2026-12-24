@@ -288,8 +288,8 @@ input[aria-invalid="true"] { border-color: var(--error); }
 /* --- center chat stage --- */
 .chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: transparent; overflow: hidden; }
 .chat-inner {
-  width: 100%; max-width: 740px; margin: 0 auto; flex: 1; min-height: 0;
-  display: flex; flex-direction: column; padding: 24px 28px 20px; gap: 16px;
+  width: 100%; max-width: none; margin: 0 auto; flex: 1; min-height: 0;
+  display: flex; flex-direction: column; padding: 20px 28px 20px; gap: 16px;
 }
 .chat-welcome {
   text-align: center; margin: auto 0 0; padding: 24px 8px 8px;
@@ -301,10 +301,20 @@ input[aria-invalid="true"] { border-color: var(--error); }
   flex: 1; min-height: 0; overflow-y: auto; padding: 4px 2px;
   display: flex; flex-direction: column; gap: 12px;
 }
+.messages, .chat-list, .side, .panel-page {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.messages::-webkit-scrollbar,
+.chat-list::-webkit-scrollbar,
+.side::-webkit-scrollbar,
+.panel-page::-webkit-scrollbar {
+  display: none;
+}
 .messages:empty { flex: 0 1 auto; }
-.chat-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
+.chat-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 12px; width: 100%; }
 
-.msg { max-width: 82%; padding: 12px 18px; border-radius: 18px; overflow-wrap: anywhere; line-height: 1.5; }
+.msg { max-width: 78%; padding: 12px 18px; border-radius: 18px; overflow-wrap: anywhere; line-height: 1.5; }
 .msg.user { align-self: flex-end; background: var(--primary); color: var(--primary-foreground); border-bottom-right-radius: 6px; }
 .msg.genie { align-self: flex-start; background: var(--bubble); color: var(--foreground); border: 1px solid var(--bubble-border); border-bottom-left-radius: 6px; }
 .msg.genie.error, .msg.genie.refused { background: var(--warn); color: var(--warn-foreground); border-color: transparent; }
@@ -346,7 +356,7 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .voice-status:empty { display: none; }
 
 .composer {
-  display: flex; align-items: center; gap: 8px;
+  width: 100%; display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; border: 1px solid var(--input-border); border-radius: 28px; background: var(--card);
 }
 .composer:focus-within { border-color: var(--ring); }
