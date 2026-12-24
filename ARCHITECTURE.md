@@ -38,7 +38,7 @@ every entry point. Genie is just another client of the same MCP tools.
 | Commerce | `twiggy/commerce/` (`accounts.py`, `profile_rules.py`, `guardrails.py`, `sanitize.py`, `catalogue.py`, `seed.py`, `geo.py`, `carts.py`, `orders.py`, `groups.py`, `simulator.py`, `suggestions.py`, `weather.py`) | Domain logic and every safety rule. Functions take a database connection, the catalogue and a user id |
 | MCP | `twiggy/mcp/` (`server.py`, `schemas.py`) | Thin typed wrappers over the commerce core exposed at `/mcp` |
 | Agent | `twiggy/agent/` (`genie.py`, `prompts.py`, `rules.py`, `llm.py`) | Genie chat loop, prompts/copy, deterministic EN/Hinglish/Hindi rules, and OpenAI streaming client |
-| API | `twiggy/api/` (`deps.py`, `auth.py`, `commerce.py`, `chat.py`, `voice.py`, `web.py`) | Thin FastAPI routers for auth, commerce, chat SSE, voice transcription, and the web page |
+| API | `twiggy/api/` (`deps.py`, `auth.py`, `oauth.py`, `commerce.py`, `chat.py`, `voice.py`, `web.py`) | Thin FastAPI routers for auth, Google OAuth, commerce, chat SSE, Realtime voice, and the web page |
 | Page | `web/` (`index.html`, `app.css`, `app.js`, `chat_render.js`, `panels.js`, `history.js`, `voice.js`, `group.js`, `dom.js`) | Plain HTML, CSS and ES modules; no build step |
 
 `twiggy/main.py` assembles the app: routers, static files, the `/mcp` routes, a
@@ -69,6 +69,10 @@ that does not exist (404).
 ## Auth
 
 - Passwords are hashed with scrypt (N=2^15, r=8, p=3, random salt).
+- Google OAuth 2.0 (`twiggy/api/oauth.py`, migration `006_google_oauth.sql`) uses
+  Authorization Code + PKCE (`S256`) with an `HttpOnly; SameSite=Lax` CSRF state
+  cookie, requires `email_verified: true`, links to an existing account by email
+  or `google_sub`, and issues the same `twiggy_session` cookie.
 - A token is `twg_` plus 32 random bytes. The database stores only its SHA-256.
   Tokens expire (30 days by default) and can be revoked.
 - `/mcp` accepts only `Authorization: Bearer`. A missing, malformed, expired or
@@ -163,9 +167,10 @@ Fourteen tools at `/mcp` over Streamable HTTP: the eight the brief requires
 
 - **Stateless.** No server-side sessions; every request carries its token. The
   server survives restarts and a free host going to sleep.
-- **Typed.** Each tool has an input schema and an output schema (Pydantic
-  models in `mcp_schemas.py`). Results are returned as structured content and
-  as the same JSON in text.
+- **Typed.** Each tool has an input schema, an output schema (Pydantic
+  models in `twiggy/mcp/schemas.py`), and a human-readable MCP `title` for
+  external clients. Results are returned as structured content and as the same
+  JSON in text.
 - **Refusals an agent can act on.** A refusal is a tool result with
   `isError: true` whose text is `{"error": {"code", "message", "details"}}`.
   The message says what to do next ("offer a different dish", "preview again").
@@ -183,18 +188,29 @@ process. It has no private path into the core.
 The model searches and edits the cart. Code decides the rest, in this order
 for each message (`genie.run_turn`):
 
-1. **A preview is waiting.** If the whole message is a yes, code calls
-   `place_order`; for a big order it first asks a second time. If it is a no,
-   nothing is ordered. Anything else is a new request, and the old preview no
-   longer counts.
+1. **A preview, cart replacement, or cancel confirmation is waiting.**
+   - *Pending preview:* If the whole message is a yes, code calls `place_order`;
+     for a big order it first asks a second time. If it is a no, nothing is
+     ordered.
+   - *Pending cart replacement:* Recorded in `state["pending_replace"]` whenever
+     `add_to_cart` hits `CART_HAS_OTHER_RESTAURANT`; confirming (`"yes"`,
+     `"go for it"`, `"replace it"`) executes `add_to_cart(..., replace_cart=True)`
+     directly in code and previews the new cart.
+   - *Pending cancel:* Recorded in `state["pending_cancel"]` when the model calls
+     `request_cancel_order`; confirming executes `cancel_order` directly in code
+     while declining keeps the order intact.
+   Anything else is a new request, and any pending confirmation no longer counts.
 2. **Ask instead of guessing.** See below.
 3. **A yes with nothing waiting** previews the cart if there is one.
-4. **The model works the tools.** It is given twelve tools plus `checkout`
-   and `out_of_scope` signals (declared in `twiggy/agent/prompts.py`). It is never given
-   `place_order` or `preview_order`; if it calls them anyway it gets "not
-   available". Tokens are buffered per step so discarded drafts from pre-tool
-   narration or `[Twiggy check]` retries never flash on screen and overwrite the
-   final reply.
+4. **The model works the tools.** On execution turns it is given eleven read/cart
+   tools plus `checkout`, `request_cancel_order`, and `out_of_scope` signals
+   (declared in `twiggy/agent/prompts.py`). It is never given `place_order`,
+   `preview_order`, or direct `cancel_order`; if it calls them anyway it gets
+   "not available". On **Information-Only** turns (`rules.is_question` or
+   `rules.asks_for_ideas`), all cart mutation tools and `checkout` are stripped
+   in code so browsing queries can never modify or interfere with the cart.
+   Tokens are buffered per step so discarded drafts from pre-tool narration or
+   `[Twiggy check]` retries never flash on screen and overwrite the final reply.
 5. **Check what the user asked for.** Limits said in chat ("under Rs 300", "in
    30 minutes", "no peanuts", Hinglish forms like "250 ke andar" / "bina
    moongfali", and Devanagari Hindi like "₹300 के अंदर" / "बिना मूंगफली") are
@@ -290,7 +306,7 @@ at the city centre and sorts it into rainy, hot, cold or pleasant (rain wins).
 `suggest` then gives up to half of its picks to the weather: a different set of
 cuisines plus a spice filter (`suggestions.WEATHER_PICKS`), through the same
 search, so diet, allergens and the city still hold. Each pick carries a `why`.
-The weather is a hint and never a dependency: the lookup has a 3 second limit,
+The weather is a hint and never a dependency: the lookup has a 1.5 second limit,
 is cached for 15 minutes per city (2 minutes after a failure), and any failure
 returns None, which gives the plain time-of-day picks. Tests inject a fixed
 weather and never touch the network.
@@ -306,22 +322,21 @@ touch orders.
 
 ### Voice
 
-Voice uses a two-layer design across `web/voice.js` and `twiggy/api/voice.py`:
+Voice uses a three-tier design across `web/voice.js` and `twiggy/api/voice.py`:
 
-- **Primary (all modern browsers: Chrome, Edge, Brave, Firefox, Safari).**
-  `MediaRecorder` captures microphone audio while an `AudioContext`/`AnalyserNode`
-  drives live volume-reactive equalizer bars (via strict-CSP CSS classes) and a
-  recording timer. Every ~1.4 seconds while speech energy is detected, a
-  cumulative audio snapshot is posted to `POST /api/voice/transcribe`, which
-  reuses the existing `OPENAI_API_KEY` (`gpt-4o-mini-transcribe` with fallback
-  to `whisper-1`) with a food-ordering prompt tuned for English, Hindi, and
-  Hinglish. Because each snapshot carries the full utterance so far, words
-  appear live in the composer and self-correct as full sentence context arrives.
-  Tapping Stop finalizes the text in the input box for review/editing; tapping
-  Send while recording finalizes and sends immediately; tapping × cancels.
-- **Fallback.** If the server has no `OPENAI_API_KEY` (`503 VOICE_NOT_CONFIGURED`)
-  or `MediaRecorder` is unavailable, the page falls back automatically to the
-  browser's `SpeechRecognition` (`hi-IN`, `continuous = true`).
+- **Primary (OpenAI Realtime WebRTC, all modern browsers).** Clicking the mic
+  starts an `AudioContext`/`AnalyserNode` equalizer + timer, opens a browser
+  `RTCPeerConnection` with the microphone track, and posts its SDP offer to
+  `POST /api/voice/realtime`. The backend mints a short-lived ephemeral
+  transcription secret (`gpt-live-transcribe`, fallback `gpt-4o-mini-transcribe`),
+  exchanges the SDP with OpenAI, and returns the SDP answer — keeping strict
+  `connect-src 'self'` CSP intact and never exposing `OPENAI_API_KEY`. Audio
+  then streams directly over WebRTC for sub-second word-by-word English, Hindi,
+  and Hinglish dictation with real-time self-correction.
+- **Fallback 1 (Batch upload).** If WebRTC fails or is unavailable, `MediaRecorder`
+  posts audio to `POST /api/voice/transcribe` (`gpt-4o-mini-transcribe` / `whisper-1`).
+- **Fallback 2 (Browser native).** If `OPENAI_API_KEY` is unset (`503 VOICE_NOT_CONFIGURED`),
+  the page falls back to browser `SpeechRecognition` (`hi-IN`, `continuous = true`).
 - **Read aloud.** Replies can be spoken with `window.speechSynthesis`,
   automatically selecting `hi-IN` for Devanagari Hindi replies and `en-IN`
   otherwise.
@@ -386,7 +401,7 @@ production.
 
 ## Testing
 
-939 automated test cases organized under `tests/unit/`, `tests/commerce/`,
+972 automated test cases organized under `tests/unit/`, `tests/commerce/`,
 `tests/mcp/`, and `tests/app/`. They run against a real embedded PostgreSQL and
 drive `/mcp` with the official MCP client.
 

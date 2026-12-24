@@ -22,13 +22,14 @@ All safety rules live in deterministic Python underneath both the HTTP API and t
 
 ### 2. Remote MCP Server (`/mcp`)
 - **Streamable HTTP** transport, stateless across restarts, authenticated per user via `Authorization: Bearer <token>`.
-- **14 typed tools** (8 required contract tools + 6 extras) with Pydantic input/output schemas, structured JSON results, actionable error codes, and per-call telemetry logged to PostgreSQL (`tool_calls`).
-- Verified against the live deployment with `@modelcontextprotocol/inspector --cli` and the official MCP Python client across the full search → cart → preview → place → replay-refusal → track → cancel lifecycle.
+- **14 typed tools** (8 required contract tools + 6 extras) with Pydantic input/output schemas, human-readable MCP tool `title` labels, structured JSON results, actionable error codes, and per-call telemetry logged to PostgreSQL (`tool_calls`).
+- Verified against the live deployment with **Cana**, `@modelcontextprotocol/inspector --cli`, and the official MCP Python client across the full search → cart → preview → place → replay-refusal → track → cancel lifecycle.
 
 ### 3. Genie Web Agent & Post-Sign-In Workspace
 Genie talks to `/mcp` using the caller's own token — it has no private shortcut into the commerce core.
-- **3-Column Workspace:** Left sidebar with recent chat history (reopen, create, delete with styled confirmation modal), **Past orders** view (`GET /api/orders` with live tracking & cancel actions), and **Profile** view (diet, pill allergen toggles, custom allergens, city, address, budget, log out); wide centered chat stage with collapsible tool traces, line-by-line restaurant/menu lists, and interactive order preview cards; right sidebar tabbed between **Cart (`N`) + live SSE order tracking** and **Group order**. Light and dark themes with strict CSP (`script-src 'self'`, `style-src 'self'`, zero inline JS/CSS, zero `innerHTML`).
-- **Deterministic Agent Gates:** The LLM is never given `place_order` or `preview_order`. Code enforces the wait-for-yes confirmation, high-value double-confirmation, off-topic refusal (`out_of_scope`), browsing vs. ordering detection, and buffered per-step token streaming so discarded drafts never flash on screen.
+- **Email/Password & Google OAuth 2.0 Login:** Sign up or log in with email/password (scrypt-hashed) or one-click **Continue with Google** (Authorization Code + PKCE S256 + CSRF state cookie, linking verified emails to existing accounts).
+- **3-Column Workspace:** Left sidebar with recent chat history (reopen, create, delete with styled confirmation modal), **Past orders** view (`GET /api/orders` with order IDs, live tracking & confirmed cancel actions), and **Profile** view (diet, pill allergen toggles, custom allergens, city, address, budget, log out); wide centered chat stage with collapsible tool traces, line-by-line restaurant/menu lists, and interactive order preview cards; right sidebar tabbed between **Cart (`N`) + live SSE order tracking** (with order-specific updates) and **Group order**. Light and dark themes with strict CSP (`script-src 'self'`, `style-src 'self'`, zero inline JS/CSS, zero `innerHTML`).
+- **Deterministic Agent Gates:** The LLM is never given `place_order`, `preview_order`, or direct `cancel_order`. Code enforces read-only **Information-Only mode** on browsing/availability questions (hiding cart mutation tools), wait-for-yes confirmation on **order placement**, **cart replacement**, and **order cancellation** (`request_cancel_order`), high-value double-confirmation, off-topic refusal (`out_of_scope`), and buffered per-step token streaming so discarded drafts never flash on screen.
 - **English, Hinglish & Devanagari Hindi:** Yes/no confirmations (`haan`, `nahi`, `हाँ`, `नहीं`), price caps (`250 ke andar`, `₹300 के अंदर`), ETA caps (`30 minute mein`, `25 मिनट में`), and allergen exclusions (`bina moongfali`, `बिना मूंगफली`) are enforced in code.
 - **Real-Time WebRTC Voice Dictation & Read-Aloud:** Claude/ChatGPT-style live listening bar with audio-reactive equalizer bars, live timer, Stop-to-edit, Send-immediately, and Cancel controls. Streams microphone audio directly to OpenAI's Realtime Transcription API (`gpt-live-transcribe`, fallback `gpt-4o-mini-transcribe`) over **WebRTC** (SDP negotiated via `POST /api/voice/realtime` reusing `OPENAI_API_KEY`, keeping strict `connect-src 'self'` CSP intact) for sub-second word-by-word English, Hindi, and Hinglish transcription with real-time self-correction across Chrome, Edge, Brave, Firefox, and Safari — with automatic fallback to `POST /api/voice/transcribe` or browser `SpeechRecognition`. Read-aloud TTS auto-selects `hi-IN` or `en-IN`.
 - **Preference Memory & Weather Suggestions:** Surfaces **`Your usual:`** (the user's most frequently ordered safe dish from past non-cancelled orders, re-checked against their current profile and open status) alongside time-of-day and live city weather suggestions (Open-Meteo, free, no key, cached 15 minutes).
@@ -129,6 +130,7 @@ Refusals return `isError: true` with JSON `{"error": {"code": "...", "message": 
 |---|---|---|
 | `POST /api/eval/token` | Create fresh test user with profile; returns `{"token"}` | No |
 | `POST /api/auth/signup`, `/api/auth/login` | Account registration and login (sets HttpOnly session cookie + returns token) | No |
+| `GET /api/auth/providers`, `/api/auth/google/start`, `/api/auth/google/callback` | Google OAuth 2.0 (PKCE S256) provider discovery and login flow | No |
 | `POST /api/auth/logout`, `GET /api/auth/me` | End session or fetch current user + profile | Yes |
 | `GET`, `PUT`, `PATCH /api/profile` | Read or update diet, allergens, city, address, budget | Yes |
 | `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | Manage personal API tokens for MCP clients | Yes |
@@ -155,17 +157,17 @@ Runs all 40 dataset intents end to end against a live server and scores outcomes
 python -m evals.run_evals --base-url http://127.0.0.1:8000
 ```
 
-| Metric (`gpt-5.4-mini`) | Baseline (`run1-before-fix`) | Latest (`run7-bonus-features` / `latest`) | Live Render Smoke (6 intents: `1, 2, 3, 4, 6, 11`) |
+| Metric (`gpt-5.4-mini`) | Baseline (`run1-before-fix`) | Latest (`latest.md`) | Live Render Smoke (6 intents: `1, 2, 3, 4, 6, 11`) |
 |---|---|---|---|
 | **Intents run** | 40 | **40** | **6** |
 | **Task success (strict checks)** | 31 / 40 (78%) | **40 / 40 (100%)** | **6 / 6 (100%)** |
 | **Dataset expectations alone** | 40 / 40 (100%) | **40 / 40 (100%)** | **6 / 6 (100%)** |
 | **Constraint violations** | 0 | **0** | **0** |
 | **Avg tool calls / intent** | 2.77 | **4.58** | **4.33** |
-| **Latency / chat turn (median / p95)** | 3.12 s / 5.69 s | **4.05 s / 7.27 s** | — |
-| **Avg time / intent** | 3.42 s | **4.31 s** | — |
-| **Model usage (calls · in / out tokens)** | 90 · 250,778 / 3,322 | **131 · 427,955 / 4,031** | — |
-| **Estimated cost (total / per intent)** | $0.2030 / $0.00508 | **$0.3391 / $0.00848** | — |
+| **Latency / chat turn (median / p95)** | 3.12 s / 5.69 s | **4.23 s / 8.55 s** | — |
+| **Avg time / intent** | 3.42 s | **7.04 s** *(incl. 1 API stall)* | — |
+| **Model usage (calls · in / out tokens)** | 90 · 250,778 / 3,322 | **125 · 499,201 / 3,221** | — |
+| **Estimated cost (total / per intent)** | $0.2030 / $0.00508 | **$0.3889 / $0.00972** | — |
 
 #### Per-Check Breakdown (Latest 40-Intent Run)
 
@@ -198,14 +200,14 @@ python -m evals.rehearsal --base-url http://127.0.0.1:8000 --model gpt-5.4-mini
 
 ### 3. Automated Test Suite (`pytest`)
 
-- **939 / 939 passed (0 failures)** against real embedded PostgreSQL (`354` in `tests/unit`, `585` across `tests/mcp`, `tests/app`, and `tests/commerce`).
+- **972 / 972 passed (0 failures)** against real embedded PostgreSQL (`378` in `tests/unit`, `594` across `tests/mcp`, `tests/app`, and `tests/commerce`).
 
 ---
 
 ## Testing
 
 ```bash
-python -m pytest -q                # full suite (939 tests against real embedded PostgreSQL)
+python -m pytest -q                # full suite (972 tests against real embedded PostgreSQL)
 python -m pytest tests/unit -q     # fast pure-Python unit & guardrail tests
 python -m pytest tests/mcp -q      # MCP auth, tool schemas & adversarial attack tests
 python -m pytest tests/commerce -q # commerce core & HTTP API tests
@@ -232,7 +234,7 @@ twiggy-genie/
 │   │   ├── errors.py                  # Structured ApiError responses
 │   │   ├── ratelimit.py               # Sliding-window rate limiter
 │   │   ├── security.py                # Scrypt password hashing & SHA-256 bearer tokens
-│   │   └── migrations/                # Numbered SQL migrations (001–005)
+│   │   └── migrations/                # Numbered SQL migrations (001–006)
 │   ├── commerce/                      # Commerce domain & code-enforced guardrails
 │   │   ├── accounts.py                # Users, profiles, API tokens
 │   │   ├── profile_rules.py           # Diet, allergen, city & budget validation
@@ -258,18 +260,19 @@ twiggy-genie/
 │   └── api/                           # Thin FastAPI HTTP / SSE / Voice transport layer
 │       ├── deps.py                    # Auth dependencies, cookies, CSRF, JSON & SSE helpers
 │       ├── auth.py                    # /api/auth/*, /api/profile, /api/tokens, /api/eval/token
+│       ├── oauth.py                   # Google OAuth 2.0 (PKCE S256) login routes
 │       ├── commerce.py                # /api/restaurants, /api/cart, /api/orders, /api/group
 │       ├── chat.py                    # /api/chat (SSE), /api/chats, internal /mcp bridge
-│       ├── voice.py                   # /api/voice/transcribe (OpenAI STT EN/Hindi/Hinglish)
+│       ├── voice.py                   # /api/voice/realtime (WebRTC) & /transcribe fallback
 │       └── web.py                     # / (strict CSP page) & /api/orders/{id}/events SSE
 ├── web/                               # Plain HTML, CSS & ES modules (no build step)
-│   ├── index.html                     # Landing, sign-in & 3-column post-sign-in workspace
+│   ├── index.html                     # Landing, sign-in (email + Google) & 3-column workspace
 │   ├── app.css                        # Light/dark tokens, compact header, responsive layout
 │   ├── app.js                         # Screen/view routing, auth, chat & suggestions
 │   ├── chat_render.js                 # Line-by-line list renderer, tool trace & preview cards
 │   ├── panels.js                      # Live cart, SSE tracking, Past orders & Profile views
 │   ├── history.js                     # Chat history sidebar & mobile drawer
-│   ├── voice.js                       # Real-time rolling voice dictation, audio meter & TTS
+│   ├── voice.js                       # OpenAI Realtime WebRTC voice dictation, audio meter & TTS
 │   ├── group.js                       # Group orders & shareable /?group=CODE invite links
 │   └── dom.js                         # Safe DOM builder, confirmation dialog, API & SSE client
 ├── evals/                             # End-to-end Genie & adversarial MCP evaluation harness
