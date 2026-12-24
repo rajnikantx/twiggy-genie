@@ -28,9 +28,22 @@ export function stopGroup() {
   $("#group").replaceChildren();
 }
 
-export async function startGroup() {
+export async function startGroup(pendingCode = "") {
   stopGroup();
-  await refresh();
+  if (pendingCode) {
+    try {
+      const joined = await api("/api/group/join", { method: "POST", body: { code: pendingCode } });
+      if (joined?.group) {
+        hooks.note(`Joined group order ${joined.group.code} from ${joined.group.restaurant.name}.`);
+        await show(joined.group);
+      }
+    } catch (error) {
+      hooks.note(error.message);
+      await refresh();
+    }
+  } else {
+    await refresh();
+  }
   timer = setInterval(() => { if (!document.hidden && !pending) refresh(); }, REFRESH_MS);
 }
 
@@ -138,9 +151,23 @@ async function show(group) {
   const pick = el("select", { id: "group-dish" },
     dishes.map((dish) => el("option", { value: dish.id, text: `${dish.name} · ${rupees(dish.price)}` })));
   if (picked) pick.value = picked;
+  const shareUrl = `${location.origin}/?group=${encodeURIComponent(group.code)}`;
+  const copyButton = el("button", { type: "button", class: "btn secondary small", text: "Copy invite link",
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        copyButton.textContent = "Link copied!";
+        setTimeout(() => { copyButton.textContent = "Copy invite link"; }, 2000);
+      } catch {
+        hooks.note(`Share this link: ${shareUrl}`);
+      }
+    } });
   put(
     el("p", { class: "from" }, "From ", el("strong", { text: group.restaurant.name })),
-    el("p", { class: "group-code" }, "Share this code: ", el("strong", { text: group.code })),
+    el("div", { class: "group-share" },
+      el("p", { class: "group-code" }, "Share code ", el("strong", { text: group.code })),
+      copyButton),
+    el("p", { class: "hint group-link", text: shareUrl }),
     el("p", { class: "hint", text: `${group.member_count} of ${group.max_members} people. Delivered to ${group.host_name}'s address.` }),
     group.members.map(memberBlock),
     el("form", { id: "group-add", class: "group-add", onsubmit: async (event) => {

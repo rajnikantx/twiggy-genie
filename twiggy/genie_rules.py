@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import guardrails
 from .profile_rules import known_allergens
 
 # --- yes / no ----------------------------------------------------------------
@@ -94,8 +95,10 @@ _TIME = re.compile(r"\b(?:in|within|under)\s*(\d{1,3})\s*(?:min|minute)")
 _PRICE_HI = re.compile(r"(?:rs\.?|inr|₹)?\s*\b(\d{2,5})\s*(?:rs\.?|rupees?|rupaye)?\s*"
                        r"(?:ke andar|ke under|se kam|tak)\b")
 _TIME_HI = re.compile(r"\b(\d{1,3})\s*(?:min|minute)s?\s*(?:mein|me|ke andar)\b")
-_AVOID = re.compile(r"\b(?:no|without|allergic to|allergy to|avoid|free of)\s+([a-z ]{3,30})"
-                    r"|\b([a-z]+)[ -]free\b")
+_AVOID = re.compile(
+    r"\b(?:no|without|allergic to|allergy to|avoid|free of|bina)\s+([a-z ]{3,30})"
+    r"|\b([a-z]+)[ -]free\b"
+    r"|\b([a-z]+(?:\s+[a-z]+)?)\s+(?:ke bina|mat(?:\s+daal\w*)?|nahi(?:\s+chahiye)?)\b")
 _PRICE_OVERRIDE = re.compile(
     r"\b(?:actually|instead|now|raise|increase|bump|make (?:it|the budget)|change budget|"
     r"new budget|forget the budget|no budget|ab|koi budget nahi)\b")
@@ -126,10 +129,14 @@ def extract_constraints(text: str) -> Constraints:
     if time:
         found.max_eta_minutes = int(time.group(1))
     for match in _AVOID.finditer(lowered):
-        phrase = (match.group(1) or match.group(2) or "").strip()
-        # Only the first two words name the allergen: "no peanuts i am vegetarian".
-        for size in (2, 1):
-            labels = known_allergens(" ".join(phrase.split()[:size]))
+        phrase = (match.group(1) or match.group(2) or match.group(3) or "").strip()
+        # Check trailing two words too for "<dish> <allergen> ke bina" phrasings.
+        words = phrase.split()
+        candidates = [" ".join(words[:size]) for size in (2, 1)]
+        if match.group(3) and len(words) >= 2:
+            candidates.append(words[-1])
+        for candidate in candidates:
+            labels = known_allergens(candidate)
             if labels:
                 for label in labels:
                     if label not in found.avoid_allergens:
@@ -149,7 +156,8 @@ def cart_violations(cart: dict, limits: Constraints) -> list[str]:
         problems.append(f"Delivery takes {eta} minutes, longer than the "
                         f"{limits.max_eta_minutes} minutes the user asked for.")
     for item in cart["items"]:
-        hits = [a for a in limits.avoid_allergens if a in item["allergens"]]
+        present = guardrails.allergens_in_dish(item, limits.avoid_allergens)
+        hits = [a for a in limits.avoid_allergens if a in present]
         if hits:
             problems.append(f"{item['name']} contains {', '.join(hits).replace('_', ' ')}, "
                             "which the user asked to avoid.")

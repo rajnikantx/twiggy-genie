@@ -170,3 +170,28 @@ def test_an_open_request_gets_time_of_day_picks_instead_of_a_bare_question(genie
     assert reply["reply"].startswith("It's time for ") and "₹" in reply["reply"]
     assert reply["reply"].endswith("or are you in the mood for something else?")
     assert chat.cart()["is_empty"]                                       # offered, not added
+
+
+def test_suggestions_remember_the_users_usual_and_respect_profile_changes(client, genie, db):
+    headers = token_for(client, diet="nonveg", city="Bengaluru")
+    assert client.get("/api/suggestions", headers=headers).json()["usual"] is None
+    # Place two orders for D0002 (Chettinad Chicken) and one for D0005 (Idli Sambar).
+    for dish_id in ("D0002", "D0002", "D0005"):
+        client.post("/api/cart/items", headers=headers, json={"dish_id": dish_id})
+        cnf = client.post("/api/orders/preview", headers=headers).json()["confirmation_id"]
+        placed = client.post("/api/orders", headers=headers, json={"confirmation_id": cnf})
+        assert placed.status_code == 201
+    usual = client.get("/api/suggestions", headers=headers).json()["usual"]
+    assert usual["dish_id"] == "D0002" and usual["times_ordered"] == 2
+    # Switch profile to vegetarian: D0002 (chicken) must no longer be suggested; falls back to D0005!
+    client.put("/api/profile", headers=headers, json={"diet": "veg"})
+    usual_veg = client.get("/api/suggestions", headers=headers).json()["usual"]
+    assert usual_veg["dish_id"] == "D0005" and usual_veg["times_ordered"] == 1
+
+    # Genie proactively mentions the usual on an open "I'm hungry" request.
+    chat = genie(calls(("add_to_cart", {"dish_id": "D0001"})), say("Added."))
+    assert chat.send("a masala dosa please")["kind"] == "preview"
+    assert chat.send("yes")["kind"] == "order"
+    chat.conversation_id = None
+    hungry = chat.send("I'm hungry")
+    assert hungry["kind"] == "question" and "Want your usual (Mysore Masala Dosa" in hungry["reply"]

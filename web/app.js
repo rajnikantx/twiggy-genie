@@ -148,10 +148,16 @@ async function send(raw) {
   reply.bubble.classList.add("pending");
   try {
     let final = null;
+    let streamed = "";
     await streamChat({ message: text, conversation_id: conversationId }, (name, data) => {
       if (name === "tool_call") addStep(reply.bubble, data);
       else if (name === "tool_result") finishStep(reply.bubble, data);
-      else if (name === "message") final = data;
+      else if (name === "token" && data.text) {
+        streamed += data.text;
+        reply.bubble.classList.remove("pending");
+        reply.body.textContent = streamed;
+        toBottom();
+      } else if (name === "message") final = data;
       else if (name === "error") throw new Error(data.message);
     });
     if (!final) throw new Error("No reply came back. Please try again.");
@@ -253,12 +259,24 @@ function fixedIdeas() {
 async function loadSuggestions() {
   try {
     const ideas = await api("/api/suggestions?count=3");
-    if (!ideas.suggestions.length) return fixedIdeas();
+    if (!ideas.suggestions.length && !ideas.usual) return fixedIdeas();
     const weather = ideas.weather && ideas.weather.condition !== "pleasant" ? ` ${ideas.weather.summary}.` : "";
-    $("#chips-label").textContent = `${ideas.greeting}!${weather} It's time for ${ideas.label}. Picks that fit your profile:`;
-    $("#chips").replaceChildren(...ideas.suggestions.map((dish) =>
-      el("button", { type: "button", class: "chip", title: dish.why, text: `${dish.name} · ${rupees(dish.price)}`,
-        onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) })));
+    const usual = ideas.usual;
+    $("#chips-label").textContent = `${ideas.greeting}!${weather} It's time for ${ideas.label}. `
+      + (usual ? `Want your usual from ${usual.restaurant_name}, or one of these?` : "Picks that fit your profile:");
+    const chips = [];
+    if (usual) {
+      chips.push(el("button", { type: "button", class: "chip usual",
+        title: `Ordered ${usual.times_ordered} ${usual.times_ordered === 1 ? "time" : "times"} before`,
+        text: `Your usual: ${usual.dish_name} · ${rupees(usual.price)}`,
+        onclick: () => send(`Order my usual: ${usual.dish_name} from ${usual.restaurant_name}`) }));
+    }
+    for (const dish of ideas.suggestions) {
+      chips.push(el("button", { type: "button", class: "chip", title: dish.why,
+        text: `${dish.name} · ${rupees(dish.price)}`,
+        onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) }));
+    }
+    $("#chips").replaceChildren(...chips);
   } catch {
     fixedIdeas();
   }
@@ -285,7 +303,15 @@ function setMode(next) {
 $("#switch-mode").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
 
 const IDEA_KEY = "twiggy.idea";
+const GROUP_CODE_KEY = "twiggy.groupCode";
 let userName = "";
+
+// Capture a shared group-order link (?group=KP7M3X) so friends auto-join after sign-in.
+const inviteCode = (new URLSearchParams(location.search).get("group") || "").trim().toUpperCase();
+if (/^[A-Z0-9]{4,12}$/.test(inviteCode)) {
+  sessionStorage.setItem(GROUP_CODE_KEY, inviteCode);
+  history.replaceState(null, "", location.pathname);
+}
 
 function showAuth(next = "login") {
   $("#who").textContent = "";
@@ -308,7 +334,9 @@ async function enter(account) {
   refreshHistory();
   refreshCart();
   resumeOrder();
-  startGroup();
+  const pendingGroup = sessionStorage.getItem(GROUP_CODE_KEY) || "";
+  sessionStorage.removeItem(GROUP_CODE_KEY);
+  startGroup(pendingGroup);
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
   sessionStorage.removeItem(IDEA_KEY);
@@ -375,5 +403,6 @@ setMode("login");
 try {
   await enter(await api("/api/auth/me"));
 } catch {
-  showLanding();
+  if (sessionStorage.getItem(GROUP_CODE_KEY)) showAuth("signup");
+  else showLanding();
 }

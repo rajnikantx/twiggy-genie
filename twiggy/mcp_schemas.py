@@ -80,6 +80,15 @@ class WeatherNow(BaseModel):
     city: str
 
 
+class UsualPick(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    dish_id: str
+    dish_name: str
+    price: int
+    times_ordered: int
+
+
 class SuggestionsResult(BaseModel):
     meal: str = Field(description="breakfast, lunch, snacks, dinner or late_night.")
     label: str
@@ -88,6 +97,9 @@ class SuggestionsResult(BaseModel):
     city: str | None
     weather: WeatherNow | None = Field(
         description="Current weather in the user's city, or null when it could not be looked up.")
+    usual: UsualPick | None = Field(
+        default=None,
+        description="The user's most frequently ordered safe dish from past orders, if any.")
     suggestions: list[SuggestedDish] = Field(
         description="Dishes for this meal, already safe for this user's diet and allergens.")
     notes: list[str]

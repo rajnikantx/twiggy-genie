@@ -13,7 +13,7 @@ from typing import Any
 
 import psycopg
 
-from . import guardrails, simulator
+from . import accounts, guardrails, simulator
 from .carts import load_cart
 from .catalogue import Catalogue
 from .errors import ApiError
@@ -258,3 +258,37 @@ def list_orders(conn: psycopg.Connection, user_id: int, *, limit: int = 20,
         f"select {_ORDER_COLUMNS} from orders where user_id = %s "
         "order by placed_at desc, id desc limit %s", (user_id, max(1, min(50, limit)))).fetchall()
     return {"orders": [_order_view(row, _items(conn, row["id"]), now, speed) for row in rows]}
+
+
+def usual_order(conn: psycopg.Connection, catalogue: Catalogue, user_id: int) -> dict | None:
+    """The user's most frequently ordered safe dish from past non-cancelled orders.
+
+    Re-checks the user's current profile and restaurant open status, so a dish
+    that no longer fits their diet/allergens or a closed restaurant is skipped.
+    """
+    rows = conn.execute(
+        "select o.restaurant_id, i.dish_id, count(*) as times, max(o.placed_at) as last_at "
+        "from orders o join order_items i on i.order_id = o.id "
+        "where o.user_id = %s and o.cancelled_at is null "
+        "group by o.restaurant_id, i.dish_id "
+        "order by times desc, last_at desc limit 10",
+        (user_id,)).fetchall()
+    if not rows:
+        return None
+    profile = accounts.get_profile(conn, user_id)
+    for row in rows:
+        dish = catalogue.dishes.get(row["dish_id"])
+        restaurant = catalogue.restaurants.get(row["restaurant_id"])
+        if dish is None or restaurant is None:
+            continue
+        if guardrails.check_dish(profile, dish, restaurant):
+            continue
+        return {
+            "restaurant_id": restaurant["id"],
+            "restaurant_name": restaurant["name"],
+            "dish_id": dish["id"],
+            "dish_name": dish["name"],
+            "price": dish["price"],
+            "times_ordered": int(row["times"]),
+        }
+    return None

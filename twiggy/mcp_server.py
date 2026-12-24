@@ -415,8 +415,9 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
         it was picked. Use it when the user wants ideas and has not said what they feel like."""
         def work(conn: psycopg.Connection, user_id: int) -> dict:
             profile = accounts.get_profile(conn, user_id)
+            usual = orders.usual_order(conn, state.catalogue, user_id)
             return core_suggest(state.catalogue, profile, meal=meal, count=count,
-                                weather=state.weather.for_city(profile.get("city")))
+                                weather=state.weather.for_city(profile.get("city")), usual=usual)
         return await _run(ctx, "get_suggestions", SuggestionsResult, work)
 
     # --- profile -------------------------------------------------------------

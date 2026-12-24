@@ -86,11 +86,14 @@ def menu(restaurant_id: str, request: Request, caller: Caller = Depends(current_
 
 @router.get("/api/suggestions")
 def suggestions(request: Request, caller: Caller = Depends(current_user)) -> dict:
-    """Dishes for the time of day. Optional: meal, count."""
+    """Dishes for the time of day, weather and the user's usual order. Optional: meal, count."""
     q = request.query_params
-    profile = _profile(request, caller)
-    return suggest(request.app.state.catalogue, profile, meal=q.get("meal"), count=q.get("count"),
-                   weather=request.app.state.weather.for_city(profile.get("city")))
+    state = request.app.state
+    with state.db.connection() as conn:
+        profile = accounts.get_profile(conn, caller.id)
+        usual = orders.usual_order(conn, state.catalogue, caller.id)
+    return suggest(state.catalogue, profile, meal=q.get("meal"), count=q.get("count"),
+                   weather=state.weather.for_city(profile.get("city")), usual=usual)
 
 
 # --- group orders -------------------------------------------------------------

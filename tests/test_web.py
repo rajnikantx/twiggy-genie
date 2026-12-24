@@ -194,3 +194,11 @@ def test_the_session_cookie_from_sign_up_drives_the_api_the_page_uses(new_client
     assert browser.get("/api/cart").json()["is_empty"] is True
     assert browser.post("/api/auth/logout", headers={"Origin": "http://testserver"}).json() == {"ok": True}
     assert browser.get("/api/auth/me").status_code == 401
+
+
+def test_group_shared_link_and_token_streaming_are_wired_in_page_scripts():
+    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    group_js = (WEB_DIR / "group.js").read_text(encoding="utf-8")
+    assert 'get("group")' in app_js and "GROUP_CODE_KEY" in app_js
+    assert 'name === "token"' in app_js and "Your usual:" in app_js
+    assert "/?group=" in group_js and "Copy invite link" in group_js

@@ -494,3 +494,41 @@ def test_user_can_explicitly_raise_their_chat_budget(genie, db):
     assert raised["kind"] == "message"
     previewed = chat.send("yes")
     assert previewed["kind"] == "preview" and previewed["preview"]["total"] == 343
+
+
+def test_streaming_chat_emits_token_events_when_model_streams(db):
+    class StreamingScript(Script):
+        async def stream_complete(self, messages, tools, on_token):
+            reply = await self.complete(messages, tools)
+            for word in reply.text.split(" "):
+                if word:
+                    await on_token(word + " ")
+            return reply
+
+    app = create_app(make_settings(), db=db)
+    app.state.genie_model = StreamingScript(say("Try Mysore Masala Dosa."))
+    with TestClient(app) as client:
+        headers = bearer(client.post("/api/eval/token", json={"city": "Bengaluru"}).json()["token"])
+        response = client.post("/api/chat", headers=headers,
+                               json={"message": "what is popular?", "stream": True})
+    assert response.status_code == 200
+    events = [(block.split("\n")[0][7:], json.loads(block.split("\n")[1][6:]))
+              for block in response.text.strip().split("\n\n")]
+    tokens = [data["text"] for name, data in events if name == "token"]
+    assert len(tokens) == 4 and "".join(tokens).strip() == "Try Mysore Masala Dosa."
+    assert events[-2][0] == "message" and events[-1][0] == "done"
+
+
+def test_ordering_the_usual_uses_order_history_and_previews_it(genie, db):
+    chat = genie(
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),
+        calls(("get_order_history", {"limit": 5})),
+        calls(("add_to_cart", {"dish_id": "D0001"})), say("Added your usual Mysore Masala Dosa."),
+    )
+    assert chat.send("a masala dosa please")["kind"] == "preview"
+    assert chat.send("yes")["kind"] == "order"
+    usual = chat.send("order my usual")
+    assert usual["kind"] == "preview"
+    tools_used = [t["tool"] for t in usual["trace"]]
+    assert "get_order_history" in tools_used and "add_to_cart" in tools_used and "preview_order" in tools_used
+    assert "Mysore Masala Dosa" in usual["reply"]

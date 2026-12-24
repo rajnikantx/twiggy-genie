@@ -147,6 +147,23 @@ def test_hinglish_limits_are_read_in_code(text, expected):
     assert (found.max_total, found.max_eta_minutes) == expected
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("bina peanut kuch spicy", ["peanut"]),
+    ("mungfali ke bina", ["peanut"]),
+    ("kaju mat daalna", ["tree_nut"]),
+    ("doodh nahi chahiye", ["dairy"]),
+])
+def test_hinglish_allergen_avoidance_is_read_in_code(text, expected):
+    assert extract_constraints(text).avoid_allergens == expected
+
+
+def test_cart_violations_checks_dish_name_as_well_as_tags():
+    cart = {"total": 200, "eta_minutes": 20, "items": [
+        {"name": "Peanut Butter Toast", "allergens": []}]}
+    problems = cart_violations(cart, Constraints(avoid_allergens=["peanut"]))
+    assert len(problems) == 1 and "Peanut Butter Toast" in problems[0]
+
+
 @pytest.mark.parametrize("text", ["something nice", "order something", "I'm hungry", "surprise me",
                                   "kuch accha khila do", "bhook lagi hai", "recommend something",
                                   "get me anything good"])

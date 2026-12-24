@@ -258,7 +258,12 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
     reply_text = ""
     while result.model_calls < MAX_STEPS:
         try:
-            reply = await model.complete(messages, schemas)
+            if emit is not None and hasattr(model, "stream_complete"):
+                async def on_token(chunk: str) -> None:
+                    await turn.emit({"type": "token", "text": chunk})
+                reply = await model.stream_complete(messages, schemas, on_token)
+            else:
+                reply = await model.complete(messages, schemas)
         except ModelUnavailable as error:
             if str(error) == NOT_CONFIGURED:
                 result.reply = ("Genie's language model is not set up on this server yet: the "

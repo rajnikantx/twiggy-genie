@@ -241,8 +241,10 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .mic.listening { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 
 /* --- group order --- */
-.group-code { font-size: 15px; }
+.group-share { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.group-code { font-size: 15px; margin: 0; }
 .group-code strong { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 20px; letter-spacing: .12em; color: var(--primary); }
+.group-link { font-size: 12px; word-break: break-all; margin: 0; }
 .member { border-top: 1px solid var(--border); padding-top: 8px; }
 .member-name { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 15px; }
 .member-name span, .qty { color: var(--muted-foreground); }
@@ -285,6 +287,7 @@ form.group-add { flex-direction: row; align-items: flex-end; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 12px; }
 .chip { min-height: 44px; padding: 4px 16px; border-radius: 999px; border: 1px solid var(--input-border); background: var(--card); color: var(--foreground); font: inherit; font-size: 15px; cursor: pointer; transition: background-color var(--fast), border-color var(--fast); }
 .chip:hover { background: var(--muted); }
+.chip.usual { border-color: var(--primary); font-weight: 600; }
 .composer { display: flex; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--border); align-items: flex-end; }
 .composer textarea { resize: none; max-height: 120px; }
 

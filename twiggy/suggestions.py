@@ -49,7 +49,8 @@ def meal_at(now: datetime) -> str:
 
 def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = None,
             count: Any = None, now: datetime | None = None,
-            weather: Mapping[str, Any] | None = None) -> dict:
+            weather: Mapping[str, Any] | None = None,
+            usual: Mapping[str, Any] | None = None) -> dict:
     """Up to `count` dishes for the current meal, at most one per restaurant.
 
     With `weather` (from `Weather.for_city`), up to half of them are chosen for
@@ -107,17 +108,21 @@ def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = Non
     return {"meal": meal, "label": LABELS[meal], "greeting": greeting,
             "local_time": now.astimezone(IST).strftime("%H:%M"), "city": profile.get("city"),
             "weather": dict(weather) if weather else None,
+            "usual": dict(usual) if usual else None,
             "suggestions": picks, "notes": notes}
 
 
 def as_sentence(result: Mapping[str, Any]) -> str:
     """One line for the chat: "It's time for dinner. Popular picks near you: ..."."""
+    usual = result.get("usual")
+    usual_lead = (f"Want your usual ({usual['dish_name']} from {usual['restaurant_name']}, "
+                  f"₹{usual['price']})? " if usual else "")
     if not result["suggestions"]:
-        return ""
+        return usual_lead.strip()
     names = "; ".join(f"{p['name']} from {p['restaurant_name']} (₹{p['price']})"
                       for p in result["suggestions"][:3])
     weather = result.get("weather")
     lead = f"It's time for {result['label']}."
     if weather and weather["condition"] in WEATHER_PICKS:
         lead = f"{weather['summary']}, and it's time for {result['label']}."
-    return f"{lead} Popular picks that fit your profile: {names}."
+    return f"{usual_lead}{lead} Popular picks that fit your profile: {names}."
