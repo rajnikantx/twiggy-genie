@@ -1,11 +1,16 @@
-// Voice: Claude-style real-time dictation with live rolling self-correction.
-// Primary path: MediaRecorder + audio-reactive equalizer -> POST /api/voice/transcribe
-// (reuses the server's OPENAI_API_KEY; supports English, Hindi & Hinglish in all browsers).
-// Fallback path: browser SpeechRecognition when server transcription is unavailable.
+// Voice: True real-time streaming dictation via OpenAI Realtime WebRTC.
+// 1. Primary: WebRTC direct browser -> OpenAI audio stream (SDP negotiated via
+//    POST /api/voice/realtime using the server's OPENAI_API_KEY; strict CSP stays 'self').
+//    Streams word-by-word delta events (~150-250ms) and self-corrects on completed
+//    events across English, Hindi, and Hinglish.
+// 2. Fallback A: MediaRecorder -> POST /api/voice/transcribe if WebRTC is blocked.
+// 3. Fallback B: Browser SpeechRecognition if OPENAI_API_KEY is not configured.
 import { $ } from "./dom.js";
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const HasRecorder = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+const HasMedia = Boolean(navigator.mediaDevices?.getUserMedia);
+const HasWebRTC = Boolean(HasMedia && window.RTCPeerConnection);
+const HasRecorder = Boolean(HasMedia && window.MediaRecorder);
 const SPEAK_KEY = "twiggy.speak";
 const DEFAULT_PLACEHOLDER = "Something spicy under ₹300, no peanuts";
 const MAX_RECORD_MS = 45000;
@@ -19,8 +24,9 @@ const PROBLEMS = {
 };
 
 let activeSession = null;   // { stop(sendNow), cancel() } while recording
-let transcribing = false;
+let busyConnecting = false;
 let serverVoiceAvailable = true;
+let realtimeVoiceAvailable = true;
 let speakOn = localStorage.getItem(SPEAK_KEY) === "on";
 
 function formatElapsed(ms) {
@@ -46,6 +52,19 @@ function joinDraft(prefix, spoken) {
   const a = prefix.trim();
   const b = spoken.trim();
   return !a ? b : !b ? a : `${a} ${b}`;
+}
+
+function micErrorMessage(error) {
+  const name = error?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") return PROBLEMS["not-allowed"];
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") return PROBLEMS["audio-capture"];
+  return "Could not access microphone. Check browser mic permissions.";
+}
+
+async function openMicStream() {
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
 }
 
 async function requestTranscription(blob, mime, signal) {
@@ -150,18 +169,181 @@ function createVoiceUI() {
   return { mic, status, cancelButton, input, setLevel, setListening };
 }
 
+// --- 1. Primary: OpenAI Realtime WebRTC (true <250ms word-by-word streaming) ---
+
+async function startRealtimeWebRTC(ui, onText, fallback) {
+  const baseDraft = ui.input.value.trim();
+  busyConnecting = true;
+  ui.mic.disabled = true;
+  ui.status.textContent = "Connecting live voice…";
+
+  let stream;
+  try {
+    stream = await openMicStream();
+  } catch (error) {
+    busyConnecting = false;
+    ui.mic.disabled = false;
+    ui.status.textContent = micErrorMessage(error);
+    return;
+  }
+
+  const pc = new RTCPeerConnection();
+  const dc = pc.createDataChannel("oai-events");
+  for (const track of stream.getTracks()) pc.addTrack(track, stream);
+
+  // Ordered map of item_id -> text (deltas stream live; completed replaces with corrected text).
+  const items = new Map();
+  let finalResolve = null;
+  let closing = false;
+  let stopMeter = () => {};
+
+  const currentSpoken = () => [...items.values()].map((s) => s.trim()).filter(Boolean).join(" ").trim();
+  const renderLive = () => {
+    const combined = joinDraft(baseDraft, currentSpoken()).slice(0, 1000);
+    ui.input.value = combined;
+    fitRows(ui.input);
+  };
+
+  dc.onmessage = (event) => {
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    const type = data.type || "";
+    if (type === "conversation.item.input_audio_transcription.delta") {
+      const id = data.item_id || "default";
+      items.set(id, (items.get(id) || "") + (data.delta || ""));
+      renderLive();
+    } else if (type === "conversation.item.input_audio_transcription.completed") {
+      const id = data.item_id || "default";
+      const clean = String(data.transcript || "").trim();
+      if (clean) items.set(id, clean);
+      renderLive();
+      if (finalResolve) { finalResolve(); finalResolve = null; }
+    } else if (type === "conversation.item.input_audio_transcription.segment") {
+      const id = data.id || data.item_id || "seg";
+      const seg = String(data.text || "").trim();
+      if (seg) {
+        items.set(id, seg);
+        renderLive();
+      }
+    }
+  };
+
+  const cleanup = () => {
+    stopMeter();
+    try { dc.close(); } catch { /* ignore */ }
+    try { pc.close(); } catch { /* ignore */ }
+    for (const track of stream.getTracks()) track.stop();
+    activeSession = null;
+    ui.setListening(false, "");
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (!closing && pc.connectionState === "failed") {
+      closing = true;
+      cleanup();
+      realtimeVoiceAvailable = false;
+      fallback("recorder");
+    }
+  };
+
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const response = await fetch("/api/voice/realtime", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/sdp" },
+      body: offer.sdp,
+    });
+    if (!response.ok) {
+      let body = null;
+      try { body = await response.json(); } catch { /* not JSON */ }
+      cleanup();
+      busyConnecting = false;
+      ui.mic.disabled = false;
+      if (response.status === 503 && body?.error?.code === "VOICE_NOT_CONFIGURED") {
+        serverVoiceAvailable = false;
+        realtimeVoiceAvailable = false;
+        if (Recognition) { fallback("browser"); return; }
+        ui.status.textContent = "Live voice needs OPENAI_API_KEY configured on the server.";
+        return;
+      }
+      realtimeVoiceAvailable = false;
+      fallback("recorder");
+      return;
+    }
+    const answerSdp = await response.text();
+    await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+  } catch {
+    cleanup();
+    busyConnecting = false;
+    ui.mic.disabled = false;
+    realtimeVoiceAvailable = false;
+    fallback("recorder");
+    return;
+  }
+
+  busyConnecting = false;
+  ui.mic.disabled = false;
+  stopMeter = startAudioMeter(stream, (level) => ui.setLevel(level));
+
+  const finish = async (shouldSend) => {
+    if (closing) return;
+    closing = true;
+    // Commit any trailing buffered audio and give OpenAI a brief moment for the final word.
+    if (dc.readyState === "open") {
+      try { dc.send(JSON.stringify({ type: "input_audio_buffer.commit" })); } catch { /* ignore */ }
+      await new Promise((resolve) => {
+        finalResolve = resolve;
+        setTimeout(resolve, 450);
+      });
+      finalResolve = null;
+    }
+    const combined = joinDraft(baseDraft, currentSpoken()).slice(0, 1000);
+    cleanup();
+    if (!combined) {
+      ui.status.textContent = "I didn't catch any words. Tap the mic and speak clearly.";
+      return;
+    }
+    ui.input.value = combined;
+    fitRows(ui.input);
+    if (shouldSend) {
+      ui.status.textContent = "";
+      onText(combined);
+    } else {
+      ui.status.textContent = "Done — edit if needed, or press Send.";
+      ui.input.focus();
+      ui.input.setSelectionRange(combined.length, combined.length);
+    }
+  };
+
+  activeSession = {
+    stop: (shouldSend) => { finish(shouldSend); },
+    cancel: () => {
+      if (closing) return;
+      closing = true;
+      cleanup();
+      ui.input.value = baseDraft;
+      fitRows(ui.input);
+    },
+  };
+
+  ui.setListening(
+    true,
+    "Live voice connected — speak in English, Hindi or Hinglish. Tap Stop to edit or Send.",
+    () => finish(false),
+  );
+}
+
+// --- 2. Fallback A: MediaRecorder -> POST /api/voice/transcribe ----------------
+
 async function startServerRecorder(ui, onText, fallbackToBrowser) {
   const baseDraft = ui.input.value.trim();
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await openMicStream();
   } catch (error) {
-    const name = error?.name || "";
-    ui.status.textContent = (name === "NotAllowedError" || name === "PermissionDeniedError")
-      ? PROBLEMS["not-allowed"]
-      : (name === "NotFoundError" || name === "DevicesNotFoundError")
-        ? PROBLEMS["audio-capture"]
-        : "Could not access microphone. Check browser mic permissions.";
+    ui.status.textContent = micErrorMessage(error);
     return;
   }
 
@@ -240,7 +422,7 @@ async function startServerRecorder(ui, onText, fallbackToBrowser) {
       ui.status.textContent = "Recording was too short. Tap the mic, speak, then tap Stop or Send.";
       return;
     }
-    transcribing = true;
+    busyConnecting = true;
     ui.mic.disabled = true;
     ui.status.textContent = "Finalizing transcription…";
     try {
@@ -268,16 +450,16 @@ async function startServerRecorder(ui, onText, fallbackToBrowser) {
           : "Voice transcription needs OPENAI_API_KEY configured on the server.";
         return;
       }
-      const fallback = joinDraft(baseDraft, lastSpoken).slice(0, 1000);
-      if (fallback) {
-        ui.input.value = fallback;
+      const fallbackText = joinDraft(baseDraft, lastSpoken).slice(0, 1000);
+      if (fallbackText) {
+        ui.input.value = fallbackText;
         fitRows(ui.input);
         ui.status.textContent = "Stopped — review your text or press Send.";
       } else {
         ui.status.textContent = error.message || "Could not transcribe voice. Please try again.";
       }
     } finally {
-      transcribing = false;
+      busyConnecting = false;
       ui.mic.disabled = false;
     }
   };
@@ -298,11 +480,13 @@ async function startServerRecorder(ui, onText, fallbackToBrowser) {
 
   ui.setListening(
     true,
-    "Listening live… words update & self-correct as you speak. Tap Stop to edit or Send to send.",
+    "Listening… tap Stop to edit or Send to send.",
     () => stopRecording(false),
   );
   recorder.start(350);
 }
+
+// --- 3. Fallback B: Browser SpeechRecognition ---------------------------------
 
 function startBrowserSpeech(ui, onText) {
   const baseDraft = ui.input.value.trim();
@@ -370,6 +554,8 @@ function startBrowserSpeech(ui, onText) {
   }
 }
 
+// --- Public API ---------------------------------------------------------------
+
 export function isListening() {
   return Boolean(activeSession);
 }
@@ -384,12 +570,20 @@ export function initVoice({ onText }) {
   const ui = createVoiceUI();
   const speakButton = $("#speak");
 
-  if (HasRecorder || Recognition) {
+  if (HasWebRTC || HasRecorder || Recognition) {
     ui.mic.hidden = false;
     ui.mic.addEventListener("click", () => {
-      if (transcribing) return;
+      if (busyConnecting) return;
       if (activeSession) { activeSession.stop(false); return; }
-      if (HasRecorder && serverVoiceAvailable) {
+      if (HasWebRTC && serverVoiceAvailable && realtimeVoiceAvailable) {
+        startRealtimeWebRTC(ui, onText, (mode) => {
+          if (mode === "recorder" && HasRecorder) {
+            startServerRecorder(ui, onText, () => startBrowserSpeech(ui, onText));
+          } else if (Recognition) {
+            startBrowserSpeech(ui, onText);
+          }
+        });
+      } else if (HasRecorder && serverVoiceAvailable) {
         startServerRecorder(ui, onText, () => startBrowserSpeech(ui, onText));
       } else if (Recognition) {
         startBrowserSpeech(ui, onText);

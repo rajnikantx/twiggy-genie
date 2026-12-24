@@ -241,3 +241,28 @@ def test_voice_transcribe_endpoint_validates_auth_size_and_returns_text(db):
                          content=b"x" * 200)
         assert ok.status_code == 200
         assert ok.json() == {"text": "300 ke andar kuch spicy, bina moongfali"}
+
+
+def test_voice_realtime_endpoint_validates_auth_sdp_and_returns_answer(db):
+    app = create_app(make_settings(), db=db)
+
+    async def fake_realtime(sdp_offer: str) -> str:
+        assert sdp_offer.startswith("v=0")
+        return "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n"
+
+    with TestClient(app) as client:
+        headers = token_for(client)
+        assert client.post("/api/voice/realtime", content=b"v=0\r\n").status_code == 401
+        no_key = client.post("/api/voice/realtime", headers=headers, content=b"v=0\r\n")
+        assert no_key.status_code == 503 and no_key.json()["error"]["code"] == "VOICE_NOT_CONFIGURED"
+
+        app.state.voice_realtime = fake_realtime
+        bad = client.post("/api/voice/realtime", headers=headers, content=b"not an sdp")
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "INVALID_SDP"
+
+        ok = client.post("/api/voice/realtime",
+                         headers={**headers, "Content-Type": "application/sdp"},
+                         content=b"v=0\r\no=- 0 2 IN IP4 127.0.0.1\r\n")
+        assert ok.status_code == 200
+        assert ok.headers["content-type"].startswith("application/sdp")
+        assert ok.text.startswith("v=0")
