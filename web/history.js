@@ -1,5 +1,5 @@
 // The left sidebar: the user's past chats, newest first, and the way back into one.
-import { $, el, api } from "./dom.js";
+import { $, el, api, confirmDialog } from "./dom.js";
 
 let hooks = { open() {}, removed() {} };
 let activeId = null;
@@ -45,7 +45,13 @@ function when(iso) {
 }
 
 async function remove(chat) {
-  if (!window.confirm(`Delete this chat?\n\n${chat.title}`)) return;
+  const ok = await confirmDialog({
+    title: "Delete this chat?",
+    message: chat.title,
+    confirmText: "Delete",
+    cancelText: "Cancel",
+  });
+  if (!ok) return;
   try {
     await api(`/api/chat/${encodeURIComponent(chat.conversation_id)}`, { method: "DELETE" });
   } catch { /* already gone */ }

@@ -20,6 +20,43 @@ export function el(tag, props = {}, ...children) {
 
 export const rupees = (amount) => "₹" + Number(amount).toLocaleString("en-IN");
 
+// In-page confirmation modal (replaces native browser window.confirm).
+export function confirmDialog({ title = "Confirm", message = "", confirmText = "Confirm", cancelText = "Cancel" } = {}) {
+  const dialog = $("#confirm-dialog");
+  if (!dialog?.showModal) return Promise.resolve(window.confirm(message ? `${title}\n\n${message}` : title));
+  $("#confirm-title").textContent = title;
+  const msg = $("#confirm-message");
+  msg.textContent = message;
+  msg.hidden = !message;
+  const okBtn = $("#confirm-ok");
+  const cancelBtn = $("#confirm-cancel");
+  okBtn.textContent = confirmText;
+  cancelBtn.textContent = cancelText;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (accepted) => {
+      if (settled) return;
+      settled = true;
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("click", onBackdrop);
+      if (dialog.open) dialog.close();
+      resolve(accepted);
+    };
+    const onOk = () => finish(true);
+    const onCancel = (event) => { if (event?.type === "cancel") event.preventDefault(); finish(false); };
+    const onBackdrop = (event) => { if (event.target === dialog) finish(false); };
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("click", onBackdrop);
+    dialog.showModal();
+    cancelBtn.focus();
+  });
+}
+
 async function failure(response) {
   let body = null;
   try { body = await response.json(); } catch { /* not JSON */ }

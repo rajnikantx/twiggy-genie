@@ -1,7 +1,7 @@
 // Group order panel: start one, join with a code, add your own dishes, and
 // (host only) review and place it. The server enforces every rule; this file
 // only shows what it says.
-import { $, el, api, rupees } from "./dom.js";
+import { $, el, api, rupees, confirmDialog } from "./dom.js";
 
 const REFRESH_MS = 5000;
 let hooks = { note() {}, placed() {}, onJoin() {} };
@@ -192,8 +192,15 @@ async function show(group) {
 }
 
 async function leave() {
-  const question = current.is_host ? "Cancel this group order for everyone?" : "Leave this group order?";
-  if (!window.confirm(question)) return;
+  const ok = await confirmDialog({
+    title: current.is_host ? "Cancel group order?" : "Leave group order?",
+    message: current.is_host
+      ? "This will cancel the group order for everyone."
+      : "You will be removed from this group order.",
+    confirmText: current.is_host ? "Cancel order" : "Leave",
+    cancelText: "Keep it",
+  });
+  if (!ok) return;
   const left = await act(() => api("/api/group/leave", { method: "POST" }));
   if (!left) return;
   hooks.note(left.message);

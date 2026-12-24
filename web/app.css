@@ -534,6 +534,21 @@ form.group-add { flex-direction: row; align-items: flex-end; gap: 8px; }
 .steps li.reached { color: var(--foreground); font-weight: 600; }
 .steps li.reached::before { background: var(--primary); border-color: var(--primary); }
 
+/* --- confirmation dialog modal --- */
+.modal {
+  padding: 0; border: 0; background: transparent; color: var(--card-foreground);
+  width: min(420px, calc(100vw - 32px)); max-width: 100%; overflow: visible;
+}
+.modal::backdrop { background: var(--scrim); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.modal-card {
+  background: var(--card); color: var(--card-foreground);
+  border: 1px solid var(--border); border-radius: 16px; padding: 24px;
+  box-shadow: var(--shadow-lift); display: flex; flex-direction: column; gap: 12px;
+}
+.modal-card h2 { margin: 0; font-size: 20px; }
+.modal-msg { margin: 0; font-size: 15px; color: var(--muted-foreground); overflow-wrap: anywhere; line-height: 1.5; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+
 /* Below a wide desktop the chat list becomes a drawer, opened by the "Chats" button. */
 @media (max-width: 1180px) {
   .layout { grid-template-columns: minmax(0, 1fr) 316px; }
