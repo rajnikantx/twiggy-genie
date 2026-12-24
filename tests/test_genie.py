@@ -548,6 +548,17 @@ def test_streaming_never_emits_discarded_draft_tokens_from_retries(db):
     assert "Shall I add" not in emitted
 
 
+def test_yes_list_them_returns_the_restaurant_list_without_forcing_add_to_cart(genie, db):
+    chat = genie(
+        calls(("search_restaurants", {"limit": 25})),
+        say("- Chaat Hub 1 — Chaat · 4.6★\n- Spice Garden — South Indian · 4.4★"),
+    )
+    reply = chat.send("YES LIST THEM")
+    assert reply["kind"] == "message"
+    assert "Chaat Hub 1" in reply["reply"] and "Spice Garden" in reply["reply"]
+    assert len(chat.script.seen) == 2   # no extra [Twiggy check] retry forced!
+
+
 def test_ordering_the_usual_uses_order_history_and_previews_it(genie, db):
     chat = genie(
         calls(("add_to_cart", {"dish_id": "D0001"})), say("Added Masala Dosa."),

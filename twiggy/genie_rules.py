@@ -297,8 +297,16 @@ def clarifying_question(text: str, *, cart_is_empty: bool, has_past_orders: bool
 _OFFER = re.compile(r"\b(i can add|i could add|want me to add|shall i add|should i add|"
                     r"would you like me to add|if you want|if you'd like|if you would like|"
                     r"let me know if)\b")
-_QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|can|could|"
-                       r"show|list|tell)\b")
+_QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|tell)\b")
+_POLITE_ORDER = re.compile(
+    r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?(?:order|add|get|bring|place|swap|change|replace)\b")
+_BROWSE = re.compile(
+    r"\b(?:list|show|browse|display|see|name)\b"
+    r"|\b(?:all(?: the)?|open|available)\s+(?:restaurants?|menus?|dishes|options)\b"
+    r"|\b(?:dikhao|dikha|batao|bata do|list karo)\b"
+    r"|दिखाओ|बताओ|लिस्ट")
+_ADD_ACTION = re.compile(
+    r"\b(?:order|add|get me|buy|bring|mangwa\w*|bhej\w*)\b|ऑर्डर|मंगवा")
 
 
 _CLAIM = re.compile(r"\b(added|updated|removed|swapped|replaced|is now \d|"
@@ -315,9 +323,13 @@ def claims_cart_change(reply_text: str) -> bool:
 
 
 def is_question(user_text: str) -> bool:
-    """True for a message that asks about food rather than asking for it."""
-    lowered = user_text.lower().replace("’", "'")
-    return lowered.strip().endswith("?") or bool(_QUESTION.match(lowered))
+    """True for a message that asks about or browses food/restaurants rather than ordering."""
+    lowered = user_text.lower().replace("’", "'").strip()
+    if _POLITE_ORDER.match(lowered):
+        return False
+    if lowered.endswith("?") or _QUESTION.match(lowered):
+        return True
+    return bool(_BROWSE.search(lowered) and not _ADD_ACTION.search(lowered))
 
 
 _ORDER_WORDS = _MANAGE_WORDS | {"order", "orders", "ordered", "deliver", "delivery", "restaurant",

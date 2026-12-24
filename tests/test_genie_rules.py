@@ -7,8 +7,8 @@ import pytest
 
 from tests.conftest import DATA_DIR
 from twiggy.genie_rules import (
-    Constraints, cart_violations, clarifying_question, extract_constraints, is_no, is_yes,
-    relaxes_price_limit, render_preview, strip_descriptions,
+    Constraints, cart_violations, clarifying_question, extract_constraints, is_no, is_question,
+    is_yes, relaxes_price_limit, render_preview, strip_descriptions,
 )
 
 INTENTS = {i["id"]: i for i in json.loads((DATA_DIR / "intents.json").read_text("utf-8"))}
@@ -168,6 +168,22 @@ def test_devanagari_hindi_yes_no_and_limits_work_in_code():
     dev_digits = extract_constraints("२५० रुपये से कम कुछ मीठा")
     assert dev_digits.max_total == 250
     assert ask("कुछ तीखा खाना चाहिए") is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("LIST ALL THE RESTAURANTS AVAILABLEE", True),
+    ("YES LIST THEM", True),
+    ("ok show me the restaurants", True),
+    ("all open restaurants", True),
+    ("sari restaurants dikhao", True),
+    ("what did I order last time?", True),
+    ("Can you order me something spicy under 300 rupees", False),
+    ("something spicy under ₹300", False),
+    ("show me spicy dishes and order one", False),
+    ("anything, you choose", False),
+])
+def test_browsing_and_listing_requests_are_not_confused_with_ordering(text, expected):
+    assert is_question(text) is expected
 
 
 def test_cart_violations_checks_dish_name_as_well_as_tags():

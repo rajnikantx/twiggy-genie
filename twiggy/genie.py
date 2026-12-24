@@ -51,7 +51,8 @@ MAX_RESULT_CHARS = 16000   # a full 25-dish menu or a 10-restaurant search fits 
 HISTORY_MESSAGES = 12
 
 SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant.
-- Be direct, brief, and to the point: reply in 1 short sentence (at most 2 when explaining a refusal or listing options). No filler, no narrating your steps ("Let me check..."), and never write text in the same step as a tool call.
+- Be direct, brief, and to the point: 1–2 short sentences for normal replies. No filler, no narrating your steps ("Let me check..."), and never write text in the same step as a tool call.
+- Listing & browsing: when the user asks to list or show restaurants, menus, or dishes ("list all restaurants", "yes list them", "show the menu"), actually list them right away in concise bullet lines (e.g. `- Name — Cuisine · 4.5★ · 25 min` or `- Dish — ₹price`). Pass `limit: 25` to `search_restaurants` when they ask for all restaurants. Never just say how many exist and ask if they want a list.
 - Use the tools to find dishes. Never invent a dish, a price or an id.
 - Search efficiently using filters (`query`, `cuisine`, `max_price`, `max_eta_minutes`, `min_spice`, `max_spice`, `veg_only`, `sort`) and pick directly from `top_matching_dishes` when a match is already there — avoid browsing unnecessary menus.
 - Search results already respect the user's diet and allergens. If a tool refuses a dish, \
@@ -346,7 +347,8 @@ async def run_turn(model: ChatModel, tools: Tools, state: dict | None, history: 
             continue
         # The user asked for food and the model looked, then only offered or listed
         # dishes without adding one. Tell it once to act.
-        if looked and not cart_changed and not nudged and not rules.is_question(text):
+        if (looked and not cart_changed and not nudged
+                and not rules.is_question(text) and not rules.asks_for_ideas(text)):
             nudged = True
             messages.append({"role": "assistant", "content": reply.text or ""})
             messages.append({"role": "user", "content":
