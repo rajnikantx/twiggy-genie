@@ -1,7 +1,7 @@
-// The side panels: live cart, order tracking and the profile form.
+// The side panels: live cart, order tracking, past orders and the profile form.
 import { $, el, api, rupees } from "./dom.js";
 
-let hooks = { send() {}, note() {} };
+let hooks = { send() {}, note() {}, onTrack() {} };
 export function initPanels(callbacks) { hooks = callbacks; }
 
 // --- cart ---------------------------------------------------------------------
@@ -24,6 +24,9 @@ async function changeQuantity(item, quantity) {
 
 export function renderCart(cart) {
   const box = $("#cart");
+  const count = cart.is_empty ? 0 : cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  const cartTab = $("#tab-cart");
+  if (cartTab) cartTab.textContent = `Cart (${count})`;
   if (cart.is_empty) {
     box.replaceChildren(el("div", { class: "empty" },
       el("div", { class: "empty-icon", "aria-hidden": "true", text: "🛒" }),
@@ -74,6 +77,7 @@ async function cancelOrder(order) {
     lastStatus = cancelled.status;
     renderOrder(cancelled);
     hooks.note("Order cancelled.");
+    refreshOrders();
   } catch (error) {
     hooks.note(error.message);
   }
@@ -123,6 +127,55 @@ export async function resumeOrder() {
   } catch { /* no orders yet */ }
 }
 
+// --- past orders view ---------------------------------------------------------
+
+function formatPlacedAt(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+export async function refreshOrders() {
+  const list = $("#orders-list");
+  if (!list) return;
+  let data;
+  try {
+    data = await api("/api/orders");
+  } catch {
+    list.replaceChildren(el("p", { class: "hint", text: "Could not load past orders right now." }));
+    return;
+  }
+  const items = data.orders || [];
+  if (!items.length) {
+    list.replaceChildren(el("div", { class: "order-row" },
+      el("div", { class: "order-row-main" },
+        el("div", { class: "order-row-dishes", text: "No past orders yet" }),
+        el("div", { class: "order-row-meta", text: "Ask Genie for something tasty and your orders will appear here." }))));
+    return;
+  }
+  list.replaceChildren(...items.map((order) => {
+    const dishes = order.items.map((item) => `${item.name}${item.quantity > 1 ? ` × ${item.quantity}` : ""}`).join(", ");
+    const when = formatPlacedAt(order.placed_at);
+    const meta = [order.restaurant.name, when].filter(Boolean).join(" · ");
+    const active = !FINISHED.includes(order.status);
+    return el("div", { class: "order-row" },
+      el("div", { class: "order-row-main" },
+        el("div", { class: "order-row-dishes", text: dishes || order.restaurant.name }),
+        el("div", { class: "order-row-meta", text: meta })),
+      el("div", { class: "order-row-right" },
+        el("div", { class: "order-row-price", text: rupees(order.total) }),
+        el("div", { class: "order-row-state", text: LABEL[order.status] || order.status })),
+      active && el("div", { class: "order-row-actions" },
+        el("button", { type: "button", class: "btn secondary small", text: "Track live",
+          onclick: () => { trackOrder(order); hooks.onTrack(); } }),
+        order.can_cancel && el("button", { type: "button", class: "btn danger-outline small", text: "Cancel order",
+          onclick: () => cancelOrder(order) })));
+  }));
+}
+
 // --- profile ------------------------------------------------------------------
 
 const form = () => $("#profile-form");
@@ -147,6 +200,7 @@ export function initProfileForm() {
     event.preventDefault();
     const fields = form().elements;
     const status = $("#profile-status");
+    const saveBtn = $("#profile-save");
     const checked = [...form().querySelectorAll('input[name="allergen"]:checked')].map((box) => box.value);
     const other = fields.other.value.split(",").map((name) => name.trim()).filter(Boolean);
     try {
@@ -157,6 +211,10 @@ export function initProfileForm() {
       } }));
       status.className = "form-status";
       status.textContent = "Saved. Genie uses this from your next message.";
+      if (saveBtn) {
+        saveBtn.textContent = "Saved ✓";
+        setTimeout(() => { saveBtn.textContent = "Save profile"; }, 2000);
+      }
       refreshCart();
     } catch (error) {
       status.className = "form-status bad";

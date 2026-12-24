@@ -7,11 +7,12 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=11">
-  <script type="module" src="/static/app.js?v=11"></script>
+  <link rel="stylesheet" href="/static/app.css?v=12">
+  <script type="module" src="/static/app.js?v=12"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
+    <button type="button" id="history-toggle" class="btn secondary small history-toggle only-app" aria-controls="history" aria-expanded="false">Chats</button>
     <a class="brand" href="/" aria-label="Twiggy Genie home"><span class="logo" aria-hidden="true">T</span><span>Twiggy <strong>Genie</strong></span></a>
     <nav class="nav only-landing" aria-label="On this page">
       <a href="#how">How it works</a>
@@ -21,9 +22,15 @@
     <div class="topbar-actions">
       <button type="button" id="nav-login" class="btn quiet only-out" data-auth="login">Log in</button>
       <button type="button" id="nav-signup" class="btn primary only-out" data-auth="signup">Get started</button>
-      <span id="who" class="who only-app"></span>
-      <button type="button" id="theme" class="btn quiet only-app" aria-label="Switch between light and dark">Dark</button>
-      <button type="button" id="logout" class="btn quiet only-app">Log out</button>
+      <button type="button" id="theme" class="icon-btn only-app" aria-label="Switch between light and dark" title="Switch light or dark mode">
+        <svg class="theme-sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" hidden>
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"></path>
+        </svg>
+        <svg class="theme-moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"></path>
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -242,74 +249,80 @@
     </div>
   </main>
 
-  <main id="app" class="layout" hidden>
-    <nav id="history" class="history card" aria-label="Your chats">
-      <button type="button" id="new-chat" class="btn primary wide">+ New chat</button>
+  <main id="app" class="layout" data-panel="chat" hidden>
+    <nav id="history" class="history" aria-label="Your chats">
+      <button type="button" id="new-chat" class="btn primary wide nav-new">+ New chat</button>
       <h2 class="history-title">Recent chats</h2>
       <ul id="chat-list" class="chat-list"></ul>
       <p id="chat-list-empty" class="hint">Your past chats will appear here.</p>
+      <div class="history-footer">
+        <button type="button" id="nav-orders" class="nav-pill" aria-pressed="false">Past orders</button>
+        <button type="button" id="nav-profile" class="nav-pill nav-profile" aria-pressed="false" aria-label="Your profile">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <circle cx="12" cy="9.5" r="3"></circle>
+            <path d="M6 19c1.2-3 3.4-4 6-4s4.8 1 6 4"></path>
+          </svg>
+          <span id="who" class="who"></span>
+        </button>
+      </div>
     </nav>
     <button type="button" id="scrim" class="scrim" aria-label="Close the chat list" hidden></button>
 
-    <section class="chat card" aria-label="Chat with Genie">
-      <div class="chat-head">
-        <button type="button" id="history-toggle" class="btn secondary small history-toggle" aria-controls="history" aria-expanded="false">Chats</button>
-        <span class="avatar" aria-hidden="true">G</span>
-        <div class="chat-title"><h1>Genie</h1><p>Orders only after you say yes</p></div>
-        <button type="button" id="speak" class="btn secondary small" aria-pressed="false" hidden>Read aloud: off</button>
+    <section id="chat-view" class="chat" aria-label="Chat with Genie">
+      <div class="chat-inner">
+        <div id="chat-welcome" class="chat-welcome">
+          <h1 id="chat-greeting">Hi, I’m Genie</h1>
+          <p>Tell me what you feel like eating. I’ll order only after you say yes.</p>
+        </div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div class="chat-bottom">
+          <p id="chips-label" class="chips-label"></p>
+          <div id="chips" class="chips" aria-label="Ideas to try"></div>
+          <p id="voice-status" class="voice-status" role="status"></p>
+          <form id="composer" class="composer">
+            <label class="sr-only" for="msg">Message to Genie</label>
+            <textarea id="msg" rows="1" maxlength="1000" placeholder="Something spicy under ₹300, no peanuts"></textarea>
+            <button type="button" id="mic" class="circle-btn mic" aria-pressed="false" aria-label="Speak your order" title="Voice input" hidden>
+              <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+            </button>
+            <button type="button" id="speak" class="circle-btn speak" aria-pressed="false" aria-label="Read aloud: off" title="Read aloud on or off" hidden>
+              <svg class="speak-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" hidden>
+                <path d="M4 9h4l5-4v14l-5-4H4z"></path>
+                <path d="M17 9a4 4 0 0 1 0 6"></path>
+              </svg>
+              <svg class="speak-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M4 9h4l5-4v14l-5-4H4z"></path>
+                <path d="M17 9l5 6M22 9l-5 6"></path>
+              </svg>
+            </button>
+            <button type="submit" id="send" class="btn primary pill-send">Send</button>
+          </form>
+        </div>
       </div>
-      <div id="messages" class="messages" aria-live="polite"></div>
-      <p id="chips-label" class="chips-label"></p>
-      <div id="chips" class="chips" aria-label="Ideas to try"></div>
-      <p id="voice-status" class="voice-status" role="status"></p>
-      <form id="composer" class="composer">
-        <label class="sr-only" for="msg">Message to Genie</label>
-        <textarea id="msg" rows="1" maxlength="1000" placeholder="Try: something spicy under ₹300, no peanuts"></textarea>
-        <button type="button" id="mic" class="btn secondary mic" aria-pressed="false" aria-label="Speak your order" hidden>
-          <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
-        </button>
-        <button type="submit" id="send" class="btn primary">Send</button>
-      </form>
     </section>
 
-    <aside class="side">
-      <section class="card" aria-labelledby="group-title">
-        <h2 id="group-title">Group order</h2>
-        <div id="group"></div>
-      </section>
-
-      <section class="card" aria-labelledby="cart-title">
-        <h2 id="cart-title">Your cart</h2>
-        <div id="cart"></div>
-      </section>
-
-      <section class="card" id="order-card" aria-labelledby="order-title" hidden>
-        <h2 id="order-title">Order tracking</h2>
-        <div id="order"></div>
-      </section>
-
-      <section class="card">
-        <details id="profile-box">
-          <summary>Your profile</summary>
-          <form id="profile-form">
-            <p class="hint">Genie never orders anything outside your diet or containing your allergens.</p>
-            <div class="field-row">
-              <div class="field">
-                <label for="diet">Diet</label>
-                <select id="diet" name="diet">
-                  <option value="nonveg">Non-veg</option>
-                  <option value="veg">Vegetarian</option>
-                  <option value="eggetarian">Eggetarian</option>
-                  <option value="jain">Jain</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="city">City</label>
-                <select id="city" name="city">
-                  <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
-                  <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
-                </select>
-              </div>
+    <section id="profile-view" class="panel-page profile-page" aria-label="Your profile" hidden>
+      <div class="profile-head">
+        <div id="profile-avatar" class="profile-avatar" aria-hidden="true">T</div>
+        <div class="profile-head-copy">
+          <h1 id="profile-heading">Your profile</h1>
+          <p class="profile-sub">Genie never orders anything outside your diet or containing your allergens.</p>
+        </div>
+        <button type="button" id="profile-back" class="btn secondary pill-btn">Back to chat</button>
+      </div>
+      <form id="profile-form" class="profile-form">
+        <div class="profile-cards">
+          <div class="profile-card">
+            <h2>Food preferences</h2>
+            <div class="field">
+              <label for="diet">Diet</label>
+              <select id="diet" name="diet">
+                <option value="nonveg">Non-veg</option>
+                <option value="veg">Vegetarian</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="jain">Jain</option>
+              </select>
             </div>
             <fieldset class="checks">
               <legend>Allergens to avoid</legend>
@@ -326,6 +339,17 @@
               <input id="other-allergens" name="other" placeholder="e.g. fish, sesame" aria-describedby="other-hint">
               <p id="other-hint" class="hint">Checked by dish name only; the menu has no label for these.</p>
             </div>
+          </div>
+
+          <div class="profile-card">
+            <h2>Delivery and budget</h2>
+            <div class="field">
+              <label for="city">City</label>
+              <select id="city" name="city">
+                <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+                <option>Hyderabad</option><option>Pune</option><option>Chennai</option>
+              </select>
+            </div>
             <div class="field">
               <label for="address">Delivery address</label>
               <input id="address" name="address" maxlength="300" autocomplete="street-address">
@@ -335,10 +359,38 @@
               <input id="budget" name="budget" type="number" min="1" step="1" inputmode="numeric" aria-describedby="budget-hint">
               <p id="budget-hint" class="hint">Genie asks twice before going over it.</p>
             </div>
-            <p id="profile-status" class="form-status" role="status"></p>
-            <button type="submit" class="btn primary wide">Save profile</button>
-          </form>
-        </details>
+          </div>
+        </div>
+        <p id="profile-status" class="form-status" role="status"></p>
+        <div class="profile-actions">
+          <button type="button" id="logout" class="btn danger-outline pill-btn">Log out</button>
+          <button type="submit" id="profile-save" class="btn primary pill-btn">Save profile</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="orders-view" class="panel-page orders-page" aria-label="Past orders" hidden>
+      <button type="button" id="orders-back" class="btn secondary pill-btn orders-back">Back to chat</button>
+      <h1>Past orders</h1>
+      <div id="orders-list" class="orders-list"></div>
+    </section>
+
+    <aside id="side-pane" class="side" aria-label="Cart and group order">
+      <div class="side-tabs" role="tablist" aria-label="Order panel">
+        <button type="button" id="tab-cart" class="side-tab active" role="tab" aria-selected="true" aria-controls="cart-pane">Cart (0)</button>
+        <button type="button" id="tab-group" class="side-tab" role="tab" aria-selected="false" aria-controls="group-pane">Group order</button>
+      </div>
+
+      <section id="cart-pane" class="side-body" role="tabpanel" aria-labelledby="tab-cart">
+        <div id="cart"></div>
+        <section class="order-box" id="order-card" aria-labelledby="order-title" hidden>
+          <h3 id="order-title">Order tracking</h3>
+          <div id="order"></div>
+        </section>
+      </section>
+
+      <section id="group-pane" class="side-body" role="tabpanel" aria-labelledby="tab-group" hidden>
+        <div id="group"></div>
       </section>
     </aside>
   </main>

@@ -202,3 +202,16 @@ def test_group_shared_link_and_token_streaming_are_wired_in_page_scripts():
     assert 'get("group")' in app_js and "GROUP_CODE_KEY" in app_js
     assert 'name === "token"' in app_js and "Your usual:" in app_js
     assert "/?group=" in group_js and "Copy invite link" in group_js
+
+
+def test_after_signin_views_tabs_and_dom_ids_are_wired():
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    static_ids = set(re.findall(r'id="([^"]+)"', html))
+    js = "\n".join(p.read_text(encoding="utf-8") for p in WEB_DIR.glob("*.js"))
+    dynamic_ids = set(re.findall(r'id:\s*"([^"]+)"', js))
+    referenced_ids = set(re.findall(r'\$\("#([a-zA-Z0-9_-]+)"\)', js))
+    assert not (referenced_ids - static_ids - dynamic_ids), referenced_ids - static_ids - dynamic_ids
+    for required in ("chat-view", "profile-view", "orders-view", "side-pane",
+                     "tab-cart", "tab-group", "nav-orders", "nav-profile",
+                     "profile-back", "orders-back", "orders-list", "logout"):
+        assert required in static_ids, required

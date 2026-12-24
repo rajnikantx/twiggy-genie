@@ -61,8 +61,14 @@ export function initVoice({ onText }) {
   }
 
   function showSpeak() {
-    speakButton.textContent = speakOn ? "Read aloud: on" : "Read aloud: off";
+    const label = speakOn ? "Read aloud: on" : "Read aloud: off";
     speakButton.setAttribute("aria-pressed", String(speakOn));
+    speakButton.setAttribute("aria-label", label);
+    speakButton.title = label;
+    const onIcon = $(".speak-on", speakButton);
+    const offIcon = $(".speak-off", speakButton);
+    if (onIcon) onIcon.hidden = !speakOn;
+    if (offIcon) offIcon.hidden = speakOn;
   }
   if ("speechSynthesis" in window) {
     speakButton.hidden = false;

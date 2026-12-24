@@ -1,6 +1,6 @@
 // Twiggy Genie: sign-in, the chat with its tool trace, and the glue to the panels.
 import { $, el, api, streamChat, rupees } from "./dom.js";
-import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm } from "./panels.js";
+import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking } from "./voice.js";
 import { initGroup, startGroup, stopGroup } from "./group.js";
@@ -29,7 +29,10 @@ let theme = localStorage.getItem("twiggy.theme")
 function applyTheme() {
   const inApp = document.body.dataset.view === "app";
   document.documentElement.dataset.theme = inApp ? theme : "light";
-  $("#theme").textContent = theme === "dark" ? "Light" : "Dark";
+  const isDark = theme === "dark";
+  $(".theme-sun").hidden = !isDark;
+  $(".theme-moon").hidden = isDark;
+  $("#theme").setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
 }
 $("#theme").addEventListener("click", () => {
   theme = theme === "dark" ? "light" : "dark";
@@ -37,7 +40,7 @@ $("#theme").addEventListener("click", () => {
   applyTheme();
 });
 
-// --- which screen is showing ------------------------------------------------------
+// --- which screen & app sub-view is showing -------------------------------------
 
 function setView(view) {
   document.body.dataset.view = view;
@@ -46,21 +49,56 @@ function setView(view) {
   window.scrollTo(0, 0);
 }
 
+function setPanel(panel) {
+  $("#app").dataset.panel = panel;
+  $("#chat-view").hidden = panel !== "chat";
+  $("#side-pane").hidden = panel !== "chat";
+  $("#profile-view").hidden = panel !== "profile";
+  $("#orders-view").hidden = panel !== "orders";
+  $("#nav-orders").setAttribute("aria-pressed", String(panel === "orders"));
+  $("#nav-profile").setAttribute("aria-pressed", String(panel === "profile"));
+  setHistoryOpen(false);
+  if (panel === "orders") refreshOrders();
+}
+
+function setSideTab(tab) {
+  const isCart = tab === "cart";
+  $("#tab-cart").classList.toggle("active", isCart);
+  $("#tab-group").classList.toggle("active", !isCart);
+  $("#tab-cart").setAttribute("aria-selected", String(isCart));
+  $("#tab-group").setAttribute("aria-selected", String(!isCart));
+  $("#cart-pane").hidden = !isCart;
+  $("#group-pane").hidden = isCart;
+}
+
+$("#tab-cart").addEventListener("click", () => setSideTab("cart"));
+$("#tab-group").addEventListener("click", () => setSideTab("group"));
+$("#nav-profile").addEventListener("click", () => setPanel("profile"));
+$("#nav-orders").addEventListener("click", () => setPanel("orders"));
+$("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
+$("#orders-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
+
 // --- chat -----------------------------------------------------------------------
 
 const messages = $("#messages");
 const toBottom = () => { messages.scrollTop = messages.scrollHeight; };
 
+function updateWelcome() {
+  $("#chat-welcome").hidden = messages.children.length > 0;
+}
+
 function addMessage(role, text) {
   const body = el("p", { class: "text", text });
   const bubble = el("div", { class: `msg ${role}` }, body);
   messages.append(bubble);
+  updateWelcome();
   toBottom();
   return { bubble, body };
 }
 
 function note(text) {
   messages.append(el("div", { class: "msg note", text }));
+  updateWelcome();
   toBottom();
 }
 
@@ -140,6 +178,7 @@ function setBusy(value) {
 async function send(raw) {
   const text = String(raw).trim();
   if (!text || busy) return;
+  setPanel("chat");
   setBusy(true);
   showIdeas(false);
   for (const button of messages.querySelectorAll(".actions button")) button.disabled = true;
@@ -169,6 +208,7 @@ async function send(raw) {
       sessionStorage.removeItem(CONVERSATION_KEY);
       mine.bubble.remove();
       reply.bubble.remove();
+      updateWelcome();
       setBusy(false);
       return send(text);
     }
@@ -215,9 +255,8 @@ async function restoreConversation(name) {
       sessionStorage.removeItem(CONVERSATION_KEY);
     }
   }
-  if (!restored) {
-    addMessage("genie", `Hi${name ? " " + name : ""}! I'm Genie. Tell me what you feel like eating and I'll find it, show you the order, and place it only after you say yes.`);
-  }
+  $("#chat-greeting").textContent = name ? `Hi ${name}, I’m Genie` : "Hi, I’m Genie";
+  updateWelcome();
   showIdeas(!restored);
   if (!restored) loadSuggestions();
   setActiveChat(restored ? conversationId : null);
@@ -227,6 +266,7 @@ async function restoreConversation(name) {
 async function openChat(id) {
   if (busy) return;
   stopSpeaking();
+  setPanel("chat");
   conversationId = id;
   sessionStorage.setItem(CONVERSATION_KEY, id);
   await restoreConversation(userName);
@@ -236,7 +276,7 @@ async function openChat(id) {
 async function newChat() {
   if (busy) return;
   stopSpeaking();
-  setHistoryOpen(false);
+  setPanel("chat");
   conversationId = null;
   sessionStorage.removeItem(CONVERSATION_KEY);
   await restoreConversation(userName);
@@ -327,8 +367,14 @@ function showLanding() {
 
 async function enter(account) {
   userName = account.user.name || "";
-  $("#who").textContent = account.user.name || account.user.email;
+  const label = account.user.name || account.user.email;
+  $("#who").textContent = label;
+  $("#nav-profile").setAttribute("aria-label", `Your profile, ${label}`);
+  $("#profile-heading").textContent = label;
+  $("#profile-avatar").textContent = (label.trim()[0] || "T").toUpperCase();
   setView("app");
+  setPanel("chat");
+  setSideTab("cart");
   fillProfile(account.profile);
   await restoreConversation(userName);
   refreshHistory();
@@ -393,10 +439,18 @@ $("#logout").addEventListener("click", async () => {
 
 // --- start ----------------------------------------------------------------------
 
-initPanels({ send, note });
+initPanels({
+  send,
+  note,
+  onTrack: () => { setPanel("chat"); setSideTab("cart"); },
+});
 initHistory({ open: openChat, removed: newChat });
 initVoice({ onText: (text) => { $("#msg").value = ""; send(text); } });
-initGroup({ note, placed: trackOrder });
+initGroup({
+  note,
+  placed: (order) => { setPanel("chat"); setSideTab("cart"); trackOrder(order); },
+  onJoin: () => { setPanel("chat"); setSideTab("group"); },
+});
 initProfileForm();
 fixedIdeas();
 setMode("login");

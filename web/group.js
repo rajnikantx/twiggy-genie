@@ -4,7 +4,7 @@
 import { $, el, api, rupees } from "./dom.js";
 
 const REFRESH_MS = 5000;
-let hooks = { note() {}, placed() {} };
+let hooks = { note() {}, placed() {}, onJoin() {} };
 let timer = null;
 let current = null;      // the group as the server last described it
 let menuFor = null;      // restaurant id the dish list was loaded for
@@ -36,6 +36,7 @@ export async function startGroup(pendingCode = "") {
       if (joined?.group) {
         hooks.note(`Joined group order ${joined.group.code} from ${joined.group.restaurant.name}.`);
         await show(joined.group);
+        if (hooks.onJoin) hooks.onJoin();
       }
     } catch (error) {
       hooks.note(error.message);
@@ -95,7 +96,7 @@ async function showStart() {
       if (made) show(made.group);
     } },
       el("div", { class: "field" }, el("label", { for: "group-restaurant", text: "Restaurant" }), pick),
-      el("button", { type: "submit", class: "btn secondary wide", text: "Start a group order", disabled: !places.length })),
+      el("button", { type: "submit", class: "btn primary wide", text: "Start a group order", disabled: !places.length })),
     el("form", { id: "group-join", onsubmit: async (event) => {
       event.preventDefault();
       const joined = await act(() => api("/api/group/join", { method: "POST", body: { code: code.value } }));
