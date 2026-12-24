@@ -56,8 +56,11 @@ def test_the_page_has_no_inline_script_or_style_for_the_policy_to_block():
 
 def test_every_file_the_page_refers_to_is_served(client):
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    referenced = set(re.findall(r'(?:href|src)="(/static/[^"]+)"', html))
+    referenced = set(re.findall(r'(?:href|src)="(/static/[^"?]+)', html))
     assert referenced == {"/static/app.css", "/static/app.js", "/static/favicon.svg"}
+    # Styles and script carry the same version number, so a browser never mixes old and new.
+    versions = re.findall(r'/static/app\.(?:css|js)\?v=(\d+)"', html)
+    assert len(versions) == 2 and len(set(versions)) == 1
     for script in WEB_DIR.glob("*.js"):                           # and what the scripts import
         referenced |= {"/static/" + name for name in
                        re.findall(r'from "\./([\w.-]+)"', script.read_text(encoding="utf-8"))}
@@ -67,6 +70,8 @@ def test_every_file_the_page_refers_to_is_served(client):
         assert response.status_code == 200, path
         expected = {"css": "text/css", "svg": "image/svg+xml"}.get(path.rsplit(".", 1)[1], "javascript")
         assert expected in response.headers["content-type"], path
+        # Re-checked on every load, so a deploy never leaves old styles beside a new page.
+        assert response.headers["cache-control"] == "no-cache", path
 
 
 def test_the_page_is_laid_out_for_phones_and_touch():

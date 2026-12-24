@@ -20,7 +20,7 @@ every entry point. Genie is just another client of the same MCP tools.
         v                                                         v
    +-----------+        MCP client, the user's own token   +---------------+
    |  /mcp     | <---------------------------------------- | Genie         | --> OpenAI
-   | 13 tools  |                                           | /api/chat     |
+   | 14 tools  |                                           | /api/chat     |
    +-----+-----+                                           +---------------+
          |                                                        ^
          v                                                        | web page (web/)
@@ -154,10 +154,11 @@ previewed and placed in a single turn. Only Genie guarantees the wait.
 
 ## MCP server
 
-Thirteen tools at `/mcp` over Streamable HTTP: the eight the brief requires
+Fourteen tools at `/mcp` over Streamable HTTP: the eight the brief requires
 (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`,
 `place_order`, `track_order`, `cancel_order`) plus `update_cart_item`,
-`remove_from_cart`, `clear_cart`, `get_order_history` and `get_profile`.
+`remove_from_cart`, `clear_cart`, `get_order_history`, `get_profile` and
+`get_suggestions` (dishes for the time of day).
 
 - **Stateless.** No server-side sessions; every request carries its token. The
   server survives restarts and a free host going to sleep.
@@ -236,6 +237,41 @@ Code also checks the model's finished reply, at most once per turn
   is still untrue at the end of the turn, the user sees a fixed apology and
   never the false claim. This came from a real run: "Done, I updated it to 2"
   after `update_cart_item` had failed with `NOT_IN_CART`.
+
+### How Genie stays on topic
+
+Genie answers only about food on Twiggy. There are two layers, and the wording
+of a refusal never comes from the model:
+
+1. Code (`genie_rules.off_topic`) refuses plain cases before the model is
+   called: general knowledge, arithmetic, coding, jokes, weather, and attempts
+   to read or override the instructions. It fires only when the message has no
+   food or order word in it, so "the weather is bad, order me soup" goes on.
+2. The model is given an `out_of_scope` tool and told to call it for anything
+   else that is not about food or an order. When it does, and nothing in the
+   cart has changed in that turn, code ends the turn with the fixed sentence
+   `genie.REFUSAL`. Nothing else in that turn runs.
+
+"What can you do?" is answered with a fixed description (`genie.ABOUT`), since
+a real run showed the model refusing it. A refusal does not touch the cart; it
+does void a pending preview, like any message that is not a yes or a no.
+
+Checked with the real model on 26 messages: all 14 off-topic ones were refused
+and 11 of 12 food and order ones were helped; the miss was "what can you do?",
+now handled in code. A second run after that fix got all 26 right. These are
+two runs on messages written for this check, not a broad test. The 40 sample
+intents were run again with the rule in place: 40 of 40, 0 constraint
+violations, and no food request was refused.
+
+### Time-of-day suggestions
+
+`suggestions.suggest` picks a meal from the clock in India (one time zone for
+all six cities) and runs the ordinary search over that meal's cuisines, so the
+dishes already respect diet, allergens, city and open restaurants; a budget on
+the profile is preferred but not required. It is one function behind three
+doors: the `get_suggestions` MCP tool, `GET /api/suggestions`, and Genie's
+answer to an open request. Restaurant opening hours are not time-based in the
+dataset (open or closed is a fixed flag), so "open" does not follow the clock.
 
 "Yes" is also decided in code: the whole message must be a yes ("yes", "ok",
 "haan", "go ahead"), optionally with filler. "Yes but make it two" is an edit.

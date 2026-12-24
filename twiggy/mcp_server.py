@@ -30,8 +30,9 @@ from .catalogue import search_restaurants as core_search
 from .errors import ApiError
 from .mcp_schemas import (
     CartResult, MenuResult, OrderHistoryResult, OrderResult, PreviewResult, ProfileResult,
-    SearchResult,
+    SearchResult, SuggestionsResult,
 )
+from .suggestions import suggest as core_suggest
 
 logger = logging.getLogger("twiggy.mcp")
 
@@ -399,6 +400,22 @@ def build_mcp(state: Any) -> tuple[MCPServer, McpEndpoint]:
         def work(conn: psycopg.Connection, user_id: int) -> dict:
             return orders.list_orders(conn, user_id, limit=limit, speed=_speed())
         return await _run(ctx, "get_order_history", OrderHistoryResult, work)
+
+    @server.tool(annotations=read_only)
+    async def get_suggestions(
+        ctx: Context,
+        meal: Annotated[str | None, Field(
+            description="breakfast, lunch, snacks, dinner or late_night. "
+                        "Leave empty to use the current time in India.")] = None,
+        count: Annotated[int, Field(ge=1, le=8, description="How many dishes.")] = 4,
+    ) -> SuggestionsResult:
+        """Dishes that suit the time of day (breakfast in the morning, dinner at night),
+        from open restaurants in the user's city, already filtered for their diet and
+        allergens. Use it when the user wants ideas and has not said what they feel like."""
+        def work(conn: psycopg.Connection, user_id: int) -> dict:
+            return core_suggest(state.catalogue, accounts.get_profile(conn, user_id),
+                                meal=meal, count=count)
+        return await _run(ctx, "get_suggestions", SuggestionsResult, work)
 
     # --- profile -------------------------------------------------------------
 

@@ -66,6 +66,23 @@ class SearchResult(BaseModel):
         description="Why a search was empty, what is available instead, and other caveats.")
 
 
+class SuggestedDish(Dish):
+    restaurant_id: str
+    restaurant_name: str
+    cuisine: str
+
+
+class SuggestionsResult(BaseModel):
+    meal: str = Field(description="breakfast, lunch, snacks, dinner or late_night.")
+    label: str
+    greeting: str
+    local_time: str = Field(description="The time in India the meal was chosen from, HH:MM.")
+    city: str | None
+    suggestions: list[SuggestedDish] = Field(
+        description="Dishes for this meal, already safe for this user's diet and allergens.")
+    notes: list[str]
+
+
 class MenuDish(Dish):
     allowed: bool = Field(description="False: this user must not order it.")
     blocked_reasons: list[Reason]

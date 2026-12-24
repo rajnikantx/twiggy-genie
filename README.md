@@ -17,7 +17,7 @@ phase lands.
 | 6 | Genie website | Streaming chat, tool-call cards, live cart panel, profile form, live order tracking | Page built in plain HTML, CSS and JavaScript, live on the address above. Checked in a real browser on a local server at phone, tablet and desktop widths, in light and dark: no sideways scrolling, touch targets at least 44px, and sign-up, cart buttons, the second question for big orders, cancel, the profile form and log out all work. Not checked: real phones, Safari and Firefox, screen readers |
 | 7 | Evals | A script that runs all 40 sample intents end to end, a rehearsal of the hidden tests, results reported here | Script and results done (see "Evals"), run against a local server, plus a rehearsal of the hidden tests with a plain outside agent on the MCP tools (see "Hidden-test rehearsal"). Not done: a run of either against the live service |
 | 8 | Docs and polish | `ARCHITECTURE.md`, final README, checks on every push, demo video | `ARCHITECTURE.md` written and this README brought up to date. A GitHub Actions workflow runs the tests on every push and pull request. Not done: the demo video |
-| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Not started |
+| 9 | Bonus | Hinglish, time-of-day and weather suggestions, voice, group orders | Done: Hinglish limits and time-of-day suggestions (`get_suggestions` tool, `/api/suggestions`, shown under the chat). Not done: weather, voice, group orders |
 
 Live service: https://twiggy-genie-serk.onrender.com (MCP endpoint:
 `https://twiggy-genie-serk.onrender.com/mcp`). It runs on a free host, so the
@@ -25,10 +25,11 @@ first request after a quiet spell can take about a minute.
 
 How it is built and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Not there yet: the demo video and the bonus features.
+Not there yet: the demo video, and from the bonus list weather suggestions,
+voice and group orders.
 
 Real-client check of the MCP server, against the live address: MCP Inspector
-connected with a test token and listed the 13 tools, and its command-line mode
+connected with a test token and listed the 13 tools it had then (there are 14 now), and its command-line mode
 also called `search_restaurants` successfully. Beyond that, only the official
 MCP Python client has run the full order flow. Claude Desktop and Cursor have
 not been tried.
@@ -154,6 +155,7 @@ uses plain bearer tokens and has no OAuth sign-in page, so a client that gets a
 | `cancel_order` | Cancel an order that is not yet out for delivery |
 | `update_cart_item`, `remove_from_cart`, `clear_cart` | Edit the cart |
 | `get_order_history`, `get_profile` | Past orders; the user's diet, allergens, city, budget |
+| `get_suggestions` | Dishes for the time of day (breakfast, lunch, snacks, dinner, late night), from open restaurants in the user's city, already filtered for diet and allergens |
 
 The first eight are the required contract; the rest are extras. Every tool has
 a typed input schema and a typed output schema. A successful call returns the
@@ -217,6 +219,18 @@ model:
   cart and no past order). Everything else goes to the model: greetings and
   questions are answered, a named dish is acted on ("add one more dosa"), and
   the preview stays the safety net.
+- **Food and orders only.** Genie refuses anything that is not about dishes,
+  restaurants, the cart, an order, delivery or the Twiggy profile, with one
+  fixed sentence written in code: "Sorry, I can't help with that. I'm Genie,
+  Twiggy's food-ordering assistant, so I only help with ...". Code catches the
+  plain cases (general knowledge, maths, coding, jokes, weather, attempts to
+  read the instructions) without calling the model; for the rest the model has
+  an `out_of_scope` tool, and calling it produces the same fixed sentence. The
+  model's own words are never used for a refusal. "What can you do?" gets a
+  fixed description instead. A refusal changes neither the cart nor an order.
+- **Time-of-day suggestions.** An open request ("I'm hungry") is answered with
+  two or three dishes for the current meal, judged on the clock in India, and
+  the same picks appear as buttons under a new chat.
 - **Two checks on the model's reply**, each used at most once per turn. If the
   user asked for food and the model looked it up but added nothing, code sends
   it back to add a matching dish or say plainly that none exists (questions are

@@ -119,6 +119,7 @@ function showReply({ bubble, body }, data) {
   }
   body.textContent = text;
   body.hidden = !text;
+  if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview));
   if (data.kind === "second_yes") bubble.append(answerButtons());
   if (data.order) trackOrder(data.order);
@@ -134,7 +135,7 @@ async function send(raw) {
   const text = String(raw).trim();
   if (!text || busy) return;
   setBusy(true);
-  $("#chips").hidden = true;
+  showIdeas(false);
   for (const button of messages.querySelectorAll(".actions button")) button.disabled = true;
   const mine = addMessage("user", text);
   const reply = addMessage("genie", "Thinking…");
@@ -202,7 +203,34 @@ async function restoreConversation(name) {
   if (!restored) {
     addMessage("genie", `Hi${name ? " " + name : ""}! I'm Genie. Tell me what you feel like eating and I'll find it, show you the order, and place it only after you say yes.`);
   }
-  $("#chips").hidden = restored;
+  showIdeas(!restored);
+  if (!restored) loadSuggestions();
+}
+
+// --- ideas under the chat: dishes for the time of day, or a few fixed ones ----------
+
+function showIdeas(visible) {
+  $("#chips").hidden = !visible;
+  $("#chips-label").hidden = !visible;
+}
+
+function fixedIdeas() {
+  $("#chips-label").textContent = "Ideas to try:";
+  $("#chips").replaceChildren(...IDEAS.map((idea) =>
+    el("button", { type: "button", class: "chip", text: idea, onclick: () => send(idea) })));
+}
+
+async function loadSuggestions() {
+  try {
+    const ideas = await api("/api/suggestions?count=3");
+    if (!ideas.suggestions.length) return fixedIdeas();
+    $("#chips-label").textContent = `${ideas.greeting}! It's time for ${ideas.label}. Picks that fit your profile:`;
+    $("#chips").replaceChildren(...ideas.suggestions.map((dish) =>
+      el("button", { type: "button", class: "chip", text: `${dish.name} · ${rupees(dish.price)}`,
+        onclick: () => send(`Add ${dish.name} from ${dish.restaurant_name}`) })));
+  } catch {
+    fixedIdeas();
+  }
 }
 
 // --- sign in and out ------------------------------------------------------------
@@ -309,8 +337,7 @@ $("#logout").addEventListener("click", async () => {
 
 initPanels({ send, note });
 initProfileForm();
-$("#chips").replaceChildren(...IDEAS.map((idea) =>
-  el("button", { type: "button", class: "chip", text: idea, onclick: () => send(idea) })));
+fixedIdeas();
 setMode("login");
 try {
   await enter(await api("/api/auth/me"));

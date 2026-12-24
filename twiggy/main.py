@@ -41,6 +41,7 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         is_api = scope["path"].startswith(("/api/", MCP_PATH))
+        is_static = scope["path"].startswith("/static/")
 
         async def send_with_headers(message) -> None:
             if message["type"] == "http.response.start":
@@ -51,6 +52,10 @@ class SecurityHeaders:
                 headers.setdefault("Referrer-Policy", "no-referrer")
                 if is_api:  # these responses can carry tokens
                     headers.setdefault("Cache-Control", "no-store")
+                elif is_static:
+                    # The page, its styles and its scripts change together. Without this a
+                    # browser may keep an old stylesheet next to a new page after a deploy.
+                    headers.setdefault("Cache-Control", "no-cache")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

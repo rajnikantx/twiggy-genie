@@ -207,7 +207,8 @@ def test_a_vague_request_gets_one_question_and_never_two_in_a_row(genie, db):
     chat = genie(calls(("search_restaurants", {})), say("How about a dosa?"),
                  say("Nothing fits right now."))
     first = chat.send("order something nice")
-    assert first["kind"] == "question" and first["trace"] == []
+    assert first["kind"] == "question"
+    assert [t["tool"] for t in first["trace"]] == ["get_suggestions"]   # ideas for the time of day
     assert chat.script.seen == [] and chat.cart()["is_empty"]      # asked instead of acting
     second = chat.send("anything, you choose")
     # No second question: the model is called, and told once to add rather than list.
@@ -372,8 +373,8 @@ def test_the_reply_can_be_streamed_with_the_tool_trace(genie, db):
 
 # --- understanding what the user wants ----------------------------------------------
 
-@pytest.mark.parametrize("message", ["hi", "thanks", "what can you do?",
-                                     "which restaurants are open?", "order me a coffee"])
+@pytest.mark.parametrize("message", ["hi", "thanks", "which restaurants are open?",
+                                     "order me a coffee"])   # "what can you do?" has a fixed answer
 def test_greetings_questions_and_unknown_dishes_reach_the_model_not_a_canned_question(genie, message):
     chat = genie(say("Happy to help."))
     reply = chat.send(message)
