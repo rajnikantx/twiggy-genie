@@ -87,8 +87,56 @@ function updateWelcome() {
   $("#chat-welcome").hidden = messages.children.length > 0;
 }
 
+function renderReplyBody(container, text) {
+  const raw = String(text || "");
+  const lines = raw.split(/\r?\n/);
+  const hasList = lines.some((line) => /^\s*(?:[-•*]|\d+[.)])\s+/.test(line));
+  if (!hasList) {
+    container.replaceChildren(el("p", { class: "text", text: raw }));
+    return;
+  }
+  const nodes = [];
+  let list = null;
+  let para = [];
+  const flushPara = () => {
+    if (!para.length) return;
+    nodes.push(el("p", { class: "text", text: para.join("\n") }));
+    para = [];
+  };
+  const flushList = () => {
+    if (!list) return;
+    nodes.push(list);
+    list = null;
+  };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const match = trimmed.match(/^(?:[-•*]|(\d+)[.)])\s+(.*)$/);
+    if (match) {
+      flushPara();
+      if (!list) list = el("ul", { class: "reply-list" });
+      const content = match[2];
+      const split = content.match(/^([^—–:|]+?)\s*([—–:])\s*(.+)$/);
+      const num = match[1] ? el("span", { class: "reply-num", text: `${match[1]}.` }) : null;
+      const item = split
+        ? el("li", {}, num, el("strong", { text: split[1].trim() }), ` ${split[2]} ${split[3]}`)
+        : el("li", {}, num, content);
+      list.append(item);
+    } else if (!trimmed) {
+      flushPara();
+      flushList();
+    } else {
+      flushList();
+      para.push(line);
+    }
+  }
+  flushPara();
+  flushList();
+  container.replaceChildren(...nodes);
+}
+
 function addMessage(role, text) {
-  const body = el("p", { class: "text", text });
+  const body = el("div", { class: "msg-body" });
+  renderReplyBody(body, text);
   const bubble = el("div", { class: `msg ${role}` }, body);
   messages.append(bubble);
   updateWelcome();
@@ -158,7 +206,7 @@ function showReply({ bubble, body }, data) {
     const start = text.indexOf("Here is your order");
     if (start >= 0) text = text.slice(0, start).trim();
   }
-  body.textContent = text;
+  renderReplyBody(body, text);
   body.hidden = !text;
   if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview));
@@ -192,13 +240,13 @@ async function send(raw) {
       if (name === "tool_call") {
         addStep(reply.bubble, data);
         if (reply.bubble.classList.contains("pending")) {
-          reply.body.textContent = (TOOL_LABELS[data.tool] || "Working") + "…";
+          renderReplyBody(reply.body, (TOOL_LABELS[data.tool] || "Working") + "…");
         }
       } else if (name === "tool_result") finishStep(reply.bubble, data);
       else if (name === "token" && data.text) {
         streamed += data.text;
         reply.bubble.classList.remove("pending");
-        reply.body.textContent = streamed;
+        renderReplyBody(reply.body, streamed);
         toBottom();
       } else if (name === "message") final = data;
       else if (name === "error") throw new Error(data.message);
@@ -216,7 +264,7 @@ async function send(raw) {
       setBusy(false);
       return send(text);
     }
-    reply.body.textContent = error.message;
+    renderReplyBody(reply.body, error.message);
     reply.bubble.classList.add("error");
   } finally {
     reply.bubble.classList.remove("pending");

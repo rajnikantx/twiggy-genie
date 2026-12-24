@@ -52,7 +52,11 @@ HISTORY_MESSAGES = 12
 
 SYSTEM_PROMPT = """You are Genie, Twiggy's food-ordering assistant.
 - Be direct, brief, and to the point: 1–2 short sentences for normal replies. No filler, no narrating your steps ("Let me check..."), and never write text in the same step as a tool call.
-- Listing & browsing: when the user asks to list or show restaurants, menus, or dishes ("list all restaurants", "yes list them", "show the menu"), actually list them right away in concise bullet lines (e.g. `- Name — Cuisine · 4.5★ · 25 min` or `- Dish — ₹price`). Pass `limit: 25` to `search_restaurants` when they ask for all restaurants. Never just say how many exist and ask if they want a list.
+- Listing & line-by-line formatting: whenever you list 2 or more restaurants, dishes, menus, or options, ALWAYS put each item on its OWN new line — NEVER write them comma-separated in one line or paragraph, and never cut them off with "and X more". Format like:
+  Open restaurants in Bengaluru:
+  1. Biryani Express 31 — Biryani · 4.8★ · 22 min
+  2. Chaat Hub 1 — Chaat · 4.7★ · 25 min
+  Pass `limit: 25` to `search_restaurants` when the user asks for all restaurants. Never just say how many exist and ask if they want a list.
 - Use the tools to find dishes. Never invent a dish, a price or an id.
 - Search efficiently using filters (`query`, `cuisine`, `max_price`, `max_eta_minutes`, `min_spice`, `max_spice`, `veg_only`, `sort`) and pick directly from `top_matching_dishes` when a match is already there — avoid browsing unnecessary menus.
 - Search results already respect the user's diet and allergens. If a tool refuses a dish, \

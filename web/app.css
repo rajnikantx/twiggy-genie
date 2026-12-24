@@ -323,6 +323,11 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .msg.genie.error, .msg.genie.refused { background: var(--warn); color: var(--warn-foreground); border-color: transparent; }
 .msg.note { align-self: center; max-width: 100%; padding: 4px 14px; font-size: 13px; color: var(--muted-foreground); background: var(--card); border: 1px solid var(--border); border-radius: 999px; }
 .msg .text { margin: 0; white-space: pre-wrap; }
+.msg-body { display: flex; flex-direction: column; gap: 6px; }
+.reply-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.reply-list li { padding: 4px 0; border-bottom: 1px solid var(--border); font-size: 14.5px; line-height: 1.45; }
+.reply-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.reply-num { display: inline-block; min-width: 24px; font-weight: 700; color: var(--primary); }
 .msg.pending .text { color: var(--muted-foreground); }
 
 .trace { font-size: 13px; color: var(--muted-foreground); margin-bottom: 8px; }
