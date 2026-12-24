@@ -32,7 +32,21 @@ from .web import Caller, current_user, json_object, request_token
 router = APIRouter()
 
 MAX_MESSAGE_CHARS = 1000
+MAX_AUDIO_BYTES = 5 * 1024 * 1024
 _INTERNAL = "http://genie.internal"
+_AUDIO_EXTS = {
+    "audio/webm": "webm", "video/webm": "webm",
+    "audio/ogg": "ogg", "audio/opus": "ogg",
+    "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/m4a": "m4a",
+    "audio/wav": "wav", "audio/x-wav": "wav",
+    "audio/mpeg": "mp3", "audio/mp3": "mp3",
+}
+_VOICE_PROMPT = (
+    "Food delivery order in English, Hinglish, or Hindi. Transcribe spoken English or "
+    "Hinglish in clear Roman script (English/Hinglish), and pure Hindi in Hindi or Hinglish. "
+    "Common words: biryani, paneer, dosa, masala, spicy, teekha, meetha, veg, non-veg, jain, "
+    "rupees, ke andar, bina moongfali, peanut, dairy, gluten, haan, nahi, order kar do."
+)
 
 
 class _NoModel:
@@ -266,3 +280,69 @@ def delete_conversation(conversation_id: str, request: Request,
     if gone is None:   # someone else's chat looks exactly like a missing one
         raise ApiError(404, "NOT_FOUND", "No such conversation for this user.")
     return {"deleted": True, "conversation_id": gone["id"]}
+
+
+async def _transcribe_openai(api_key: str, audio: bytes, filename: str, content_type: str) -> str:
+    """Transcribe English, Hinglish, or Hindi voice audio using the configured OpenAI key."""
+    from openai import AsyncOpenAI, OpenAIError
+
+    client = AsyncOpenAI(api_key=api_key, timeout=30.0, max_retries=1)
+    last_error: Exception | None = None
+    for model_name in ("gpt-4o-mini-transcribe", "whisper-1"):
+        try:
+            result = await client.audio.transcriptions.create(
+                model=model_name,
+                file=(filename, audio, content_type),
+                prompt=_VOICE_PROMPT,
+            )
+            return (getattr(result, "text", None) or "").strip()
+        except OpenAIError as error:
+            last_error = error
+            if getattr(error, "status_code", None) in (400, 404):
+                continue   # fall back to whisper-1 if gpt-4o-mini-transcribe is unavailable
+            raise ApiError(502, "VOICE_TRANSCRIBE_FAILED",
+                           "Could not transcribe audio right now. Please try again or type.") from error
+    raise ApiError(502, "VOICE_TRANSCRIBE_FAILED",
+                   "Could not transcribe audio right now. Please try again or type.") from last_error
+
+
+@router.post("/api/voice/transcribe")
+async def transcribe_voice(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """Accept raw microphone audio (webm/ogg/mp4/wav/mp3) and return transcribed text.
+
+    Reuses the app's existing OPENAI_API_KEY — no extra voice API key is needed.
+    Supports English, Hindi, and Hinglish seamlessly across every browser.
+    """
+    state = request.app.state
+    state.limiter.check(f"voice:{caller.id}", limit=20, window_seconds=60)
+    transcriber = getattr(state, "voice_transcriber", None)
+    api_key = state.settings.openai_api_key
+    if transcriber is None and not api_key:
+        raise ApiError(503, "VOICE_NOT_CONFIGURED",
+                       "Server voice transcription requires OPENAI_API_KEY.")
+
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_AUDIO_BYTES:
+        raise ApiError(413, "AUDIO_TOO_LARGE", "Voice recording is too long (max 5 MB).")
+
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_AUDIO_BYTES:
+            raise ApiError(413, "AUDIO_TOO_LARGE", "Voice recording is too long (max 5 MB).")
+        chunks.append(chunk)
+    audio = b"".join(chunks)
+    if len(audio) < 100:
+        raise ApiError(400, "AUDIO_TOO_SHORT", "No audio was recorded. Tap the mic and speak clearly.")
+
+    raw_ct = (request.headers.get("content-type") or "audio/webm").split(";")[0].strip().lower()
+    ext = _AUDIO_EXTS.get(raw_ct, "webm")
+    content_type = raw_ct if raw_ct in _AUDIO_EXTS else "audio/webm"
+    filename = f"voice.{ext}"
+
+    if transcriber is not None:
+        text = (await transcriber(audio, filename, content_type) or "").strip()
+    else:
+        text = await _transcribe_openai(api_key, audio, filename, content_type)
+    return {"text": text[:MAX_MESSAGE_CHARS]}

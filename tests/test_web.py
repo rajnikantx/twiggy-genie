@@ -213,5 +213,31 @@ def test_after_signin_views_tabs_and_dom_ids_are_wired():
     assert not (referenced_ids - static_ids - dynamic_ids), referenced_ids - static_ids - dynamic_ids
     for required in ("chat-view", "profile-view", "orders-view", "side-pane",
                      "tab-cart", "tab-group", "nav-orders", "nav-profile",
-                     "profile-back", "orders-back", "orders-list", "logout"):
+                     "profile-back", "orders-back", "orders-list", "logout",
+                     "voice-wave", "voice-timer", "voice-cancel"):
         assert required in static_ids, required
+
+
+def test_voice_transcribe_endpoint_validates_auth_size_and_returns_text(db):
+    app = create_app(make_settings(), db=db)
+
+    async def fake_transcriber(audio: bytes, filename: str, content_type: str) -> str:
+        assert filename == "voice.webm" and content_type == "audio/webm" and len(audio) == 200
+        return "300 ke andar kuch spicy, bina moongfali"
+
+    with TestClient(app) as client:
+        headers = token_for(client)
+        assert client.post("/api/voice/transcribe", content=b"x" * 200).status_code == 401
+        # Without OPENAI_API_KEY and no custom transcriber -> 503 VOICE_NOT_CONFIGURED
+        no_key = client.post("/api/voice/transcribe", headers=headers, content=b"x" * 200)
+        assert no_key.status_code == 503 and no_key.json()["error"]["code"] == "VOICE_NOT_CONFIGURED"
+
+        app.state.voice_transcriber = fake_transcriber
+        short = client.post("/api/voice/transcribe", headers=headers, content=b"tiny")
+        assert short.status_code == 400 and short.json()["error"]["code"] == "AUDIO_TOO_SHORT"
+
+        ok = client.post("/api/voice/transcribe",
+                         headers={**headers, "Content-Type": "audio/webm;codecs=opus"},
+                         content=b"x" * 200)
+        assert ok.status_code == 200
+        assert ok.json() == {"text": "300 ke andar kuch spicy, bina moongfali"}

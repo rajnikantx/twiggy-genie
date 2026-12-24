@@ -152,9 +152,22 @@ def test_hinglish_limits_are_read_in_code(text, expected):
     ("mungfali ke bina", ["peanut"]),
     ("kaju mat daalna", ["tree_nut"]),
     ("doodh nahi chahiye", ["dairy"]),
+    ("बिना मूंगफली कुछ तीखा", ["peanut"]),
+    ("काजू के बिना कुछ मीठा", ["tree_nut"]),
+    ("दूध नहीं", ["dairy"]),
 ])
 def test_hinglish_allergen_avoidance_is_read_in_code(text, expected):
     assert extract_constraints(text).avoid_allergens == expected
+
+
+def test_devanagari_hindi_yes_no_and_limits_work_in_code():
+    assert is_yes("हाँ") and is_yes("हाँ ऑर्डर कर दो") and is_yes("ठीक है")
+    assert is_no("नहीं") and is_no("मत करो") and not is_yes("नहीं")
+    found = extract_constraints("₹300 के अंदर 25 मिनट में बिना मूंगफली कुछ तीखा")
+    assert (found.max_total, found.max_eta_minutes, found.avoid_allergens) == (300, 25, ["peanut"])
+    dev_digits = extract_constraints("२५० रुपये से कम कुछ मीठा")
+    assert dev_digits.max_total == 250
+    assert ask("कुछ तीखा खाना चाहिए") is None
 
 
 def test_cart_violations_checks_dish_name_as_well_as_tags():

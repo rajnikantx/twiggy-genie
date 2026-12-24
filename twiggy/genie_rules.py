@@ -19,15 +19,25 @@ from .profile_rules import known_allergens
 _YES = {"yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure", "confirm", "confirmed",
         "haan", "han", "haanji", "ha", "ji", "theek", "thik", "theek hai", "thik hai",
         "kar do", "kardo", "order kar do", "go ahead", "do it", "place it", "place order",
-        "place the order", "order it", "sounds good", "looks good", "perfect", "done"}
+        "place the order", "order it", "sounds good", "looks good", "perfect", "done",
+        "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "ठीक", "ठीक है", "कर दो",
+        "ऑर्डर कर दो", "ऑर्डर करो", "पक्का"}
 _NO = {"no", "n", "nope", "nah", "cancel", "stop", "nahi", "nahin", "mat karo", "rehne do",
-       "dont", "do not", "not now", "never mind", "nevermind", "leave it"}
+       "dont", "do not", "not now", "never mind", "nevermind", "leave it",
+       "नहीं", "नही", "ना", "मत करो", "रहने दो", "कैंसल", "रद्द", "रुक जाओ"}
 _FILLER = {"please", "pls", "thanks", "thank", "you", "genie", "bhai", "yaar", "it", "that",
-           "is", "fine", "great", "then", "now", "and", "the", "order", "go", "ahead"}
+           "is", "fine", "great", "then", "now", "and", "the", "order", "go", "ahead",
+           "प्लीज", "कृपया", "भाई", "यार", "ऑर्डर", "जीनी", "कर", "दो"}
+
+_DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _normalize_digits(text: str) -> str:
+    return text.translate(_DEV_DIGITS)
 
 
 def _words(text: str) -> list[str]:
-    return re.sub(r"[^a-z0-9₹ ]+", " ", text.lower().replace("'", "")).split()
+    return re.sub(r"[^a-z0-9\u0900-\u097f₹ ]+", " ", _normalize_digits(text).lower().replace("'", "")).split()
 
 
 def _only(text: str, phrases: set[str]) -> bool:
@@ -95,6 +105,25 @@ _TIME = re.compile(r"\b(?:in|within|under)\s*(\d{1,3})\s*(?:min|minute)")
 _PRICE_HI = re.compile(r"(?:rs\.?|inr|₹)?\s*\b(\d{2,5})\s*(?:rs\.?|rupees?|rupaye)?\s*"
                        r"(?:ke andar|ke under|se kam|tak)\b")
 _TIME_HI = re.compile(r"\b(\d{1,3})\s*(?:min|minute)s?\s*(?:mein|me|ke andar)\b")
+# Devanagari Hindi: "300 के अंदर", "250 रुपये से कम", "300 तक", "30 मिनट में".
+_PRICE_HI_DEV = re.compile(
+    r"(?:rs\.?|inr|₹)?\s*(\d{2,5})\s*(?:रुपये|रुपए|रु\.?|rs\.?)?\s*"
+    r"(?:के अंदर|के नीचे|से कम|तक)")
+_TIME_HI_DEV = re.compile(r"(\d{1,3})\s*(?:मिनट|min)\s*(?:में|के अंदर)")
+_HINDI_ALLERGENS: dict[str, tuple[str, ...]] = {
+    "मूंगफली": ("peanut",), "मुंगफली": ("peanut",), "पीनट": ("peanut",), "पीनट्स": ("peanut",),
+    "काजू": ("tree_nut",), "बादाम": ("tree_nut",), "पिस्ता": ("tree_nut",), "अखरोट": ("tree_nut",),
+    "मेवा": ("peanut", "tree_nut"), "नट्स": ("peanut", "tree_nut"),
+    "दूध": ("dairy",), "दही": ("dairy",), "पनीर": ("dairy",), "घी": ("dairy",),
+    "मक्खन": ("dairy",), "क्रीम": ("dairy",), "डेयरी": ("dairy",), "चीज": ("dairy",),
+    "गेहूं": ("gluten",), "गेहूँ": ("gluten",), "मैदा": ("gluten",), "आटा": ("gluten",), "ग्लूटेन": ("gluten",),
+    "सोया": ("soy",), "सोयाबीन": ("soy",),
+    "अंडा": ("egg",), "अंडे": ("egg",), "अण्डा": ("egg",),
+    "झींगा": ("shellfish",), "प्रॉन": ("shellfish",), "शेलफिश": ("shellfish",),
+}
+_AVOID_HI_DEV = re.compile(
+    r"(?:बिना|बगैर)\s+([\u0900-\u097f]+)"
+    r"|([\u0900-\u097f]+)\s+(?:के बिना|नहीं|नही|मत\s*डाल\w*|मत\s*हो)")
 _AVOID = re.compile(
     r"\b(?:no|without|allergic to|allergy to|avoid|free of|bina)\s+([a-z ]{3,30})"
     r"|\b([a-z]+)[ -]free\b"
@@ -104,7 +133,8 @@ _PRICE_OVERRIDE = re.compile(
     r"new budget|forget the budget|no budget|ab|koi budget nahi)\b")
 _ADD_MORE = re.compile(
     r"\b(?:make it (?:\d+|two|three|four|five|six|double|do|teen)|double it|"
-    r"add (?:one more|another|a |an |\d+|two|three|more)|one more|ek aur|aur ek|also add)\b")
+    r"add (?:one more|another|a |an |\d+|two|three|more)|one more|ek aur|aur ek|also add)\b"
+    r"|एक और|दो कर दो")
 
 
 def relaxes_price_limit(text: str, newly_extracted: Constraints) -> bool:
@@ -113,19 +143,19 @@ def relaxes_price_limit(text: str, newly_extracted: Constraints) -> bool:
     Examples: "make it two", "add a lassi", "actually under ₹600", "no budget limit".
     Allergen limits are never relaxed.
     """
-    lowered = text.lower()
+    lowered = _normalize_digits(text).lower()
     if newly_extracted.max_total is not None:
         return bool(_PRICE_OVERRIDE.search(lowered))
     return bool(_ADD_MORE.search(lowered) or re.search(r"\b(?:no budget|forget the budget)\b", lowered))
 
 
 def extract_constraints(text: str) -> Constraints:
-    lowered = text.lower()
+    lowered = _normalize_digits(text).lower()
     found = Constraints()
-    price = _PRICE.search(lowered) or _PRICE_HI.search(lowered)
+    price = _PRICE.search(lowered) or _PRICE_HI.search(lowered) or _PRICE_HI_DEV.search(lowered)
     if price:
         found.max_total = int(price.group(1))
-    time = _TIME.search(lowered) or _TIME_HI.search(lowered)
+    time = _TIME.search(lowered) or _TIME_HI.search(lowered) or _TIME_HI_DEV.search(lowered)
     if time:
         found.max_eta_minutes = int(time.group(1))
     for match in _AVOID.finditer(lowered):
@@ -142,6 +172,11 @@ def extract_constraints(text: str) -> Constraints:
                     if label not in found.avoid_allergens:
                         found.avoid_allergens.append(label)
                 break
+    for match in _AVOID_HI_DEV.finditer(lowered):
+        word = (match.group(1) or match.group(2) or "").strip()
+        for label in _HINDI_ALLERGENS.get(word, ()):
+            if label not in found.avoid_allergens:
+                found.avoid_allergens.append(label)
     return found
 
 
@@ -173,8 +208,11 @@ _FOOD_WORDS = {
     "breakfast", "lunch", "dinner", "snack", "snacks", "dessert", "desserts", "sweet", "sweets",
     "meal", "food", "khana", "spicy", "mild", "light", "healthy", "veg", "vegetarian", "jain",
     "nonveg", "chinese", "indian", "seafood", "continental", "street", "usual",
-    "meetha", "teekha", "quick", "fast", "cheap", "sasta", "popular", "coffee", "chai", "tea",
-    "drink", "juice",
+    "meetha", "teekha", "tikha", "chatpata", "quick", "fast", "cheap", "sasta", "popular",
+    "coffee", "chai", "tea", "drink", "juice", "lassi",
+    "खाना", "तीखा", "मीठा", "चटपटा", "बिरयानी", "पनीर", "डोसा", "इडली", "चिकन", "दाल",
+    "रोटी", "नान", "पराठा", "समोसा", "चाट", "मोमोज", "चाय", "कॉफी", "लस्सी", "जैन",
+    "वेज", "नॉनवेज", "नाश्ता", "लंच", "डिनर", "सस्ता", "जल्दी",
 }
 # An edit always needs something to edit. "Another / one more / the usual" needs
 # a cart or a past order too, unless the message names the dish ("one more dosa").
@@ -184,7 +222,7 @@ _EDIT = re.compile(
 _AGAIN = re.compile(r"\b(another|one more|same again|again|the usual|my usual|usual)\b")
 # Words that make a request an open-ended "pick for me".
 _VAGUE = re.compile(r"\b(something|anything|whatever|surprise|hungry|kuch|bhook|bhukh|"
-                    r"recommend|suggest)\b")
+                    r"recommend|suggest)\b|कुछ|भूख")
 _DISH_NOUNS = {
     "biryani", "dosa", "idli", "paneer", "chicken", "mutton", "fish", "prawn", "egg", "rice",
     "noodles", "pizza", "burger", "roll", "thali", "curry", "dal", "naan", "roti", "paratha",
