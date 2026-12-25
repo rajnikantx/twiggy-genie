@@ -111,19 +111,20 @@ sequenceDiagram
     participant M as /mcp + Commerce Core
     participant DB as PostgreSQL
 
-    U->>G: "Order something spicy under ₹300"
+    U->>G: Order something spicy under Rs 300
     G->>M: search_restaurants + add_to_cart(dish_id)
-    M->>DB: Guardrail check (profile diet, allergens, open) + upsert cart_items
+    M->>DB: Guardrail check (diet, allergens, open) + upsert cart_items
     G->>M: preview_order()
-    M->>DB: Lock cart FOR UPDATE, compute SHA-256(restaurant|items|qty|price)<br/>INSERT confirmations (id=cnf_..., ttl=300s, cart_hash)
+    M->>DB: Lock cart FOR UPDATE and compute SHA-256 cart fingerprint
+    M->>DB: INSERT confirmations (id=cnf_..., ttl=300s, cart_hash)
     M-->>G: Preview + confirmation_id + requires_acknowledgement
-    G-->>U: Show preview card & wait for "yes"
-    U->>G: "yes" (and second "yes" if > ₹2,000 or > budget)
+    G-->>U: Show preview card and wait for yes
+    U->>G: yes (and second yes if over Rs 2000 or budget)
     G->>M: place_order(confirmation_id, acknowledge_high_value)
-    M->>DB: BEGIN;<br/>UPDATE confirmations SET used_at=now()<br/>WHERE id=$1 AND user_id=$2 AND used_at IS NULL AND expires_at > now()<br/>RETURNING cart_id, cart_hash;
-    Note over M,DB: Verify cart_hash == live fingerprint,<br/>re-run guardrails, check ack flag.<br/>Any failure -> ROLLBACK (id stays unused).
-    M->>DB: INSERT orders + order_items; UPDATE carts SET status='ORDERED'; COMMIT;
-    M-->>U: Order placed (ord_...) + SSE live tracker starts
+    M->>DB: BEGIN transaction and claim unused unexpired confirmation_id
+    Note over M,DB: Verify cart_hash == live fingerprint, re-run guardrails, check ack flag. Any failure rolls back so id stays unused.
+    M->>DB: INSERT orders and order_items, mark cart ORDERED, COMMIT
+    M-->>U: Order placed (ord_...) and SSE live tracker starts
 ```
 
 - **Why SHA-256 fingerprinting?** If an item is added/removed or quantity changes after `preview_order`, the live cart fingerprint differs from `confirmations.cart_hash` and `place_order` refuses with `409 CART_CHANGED`.
@@ -185,7 +186,7 @@ flowchart TD
 ### 3.5 Search, ETA, Order Simulator & Suggestions
 
 - **Search Filter Order (`catalogue.py`):** `city` → `is_open` → `cuisine` → `query` tokens (plural-normalized) → profile `diet` & `allergens` → `veg_only` → `max_price` → `min_spice`/`max_spice` → `max_eta_minutes` → `min_rating`. On zero matches, the engine reports which exact filter eliminated all candidates and surfaces safe alternatives in `notes`.
-- **ETA Formula (`geo.py`):** $\text{ETA} = \max(\text{prep\_minutes}) + \lceil 2.5 \times \text{haversine\_km}(\text{user}, \text{restaurant}) \rceil$, falling back to the city center when user coordinates are absent.
+- **ETA Formula (`geo.py`):** `ETA = max(prep_minutes) + ceil(2.5 × haversine_km(user, restaurant))`, falling back to the city center when user coordinates are absent.
 - **Stateless Order Simulator (`simulator.py`):** Status is a pure function of `now - placed_at` scaled by `SIMULATOR_SPEED` (`PLACED` @ 0s → `ACCEPTED` @ 10s → `PREPARING` @ 30s → `OUT_FOR_DELIVERY` @ 75s → `DELIVERED` @ 120s). No background worker is required, so orders never get stuck across deploys or Render free-tier sleep cycles.
 - **Live Push (`GET /api/orders/{id}/events`):** Server-Sent Events stream pushes status transitions in real time with `order_id`, dish names, and restaurant name directly into the chat and live tracker card.
 
