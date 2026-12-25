@@ -4,9 +4,37 @@ An AI-native food ordering platform built over **MCP (Model Context Protocol)**:
 
 - **Live Web App:** https://twiggy-genie-serk.onrender.com
 - **Remote MCP Endpoint:** `https://twiggy-genie-serk.onrender.com/mcp`
-- **Architecture Deep Dive:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **System Design (HLD, LLD & Trade-offs):** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)
+- **Architecture Overview:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 *(Hosted on Render's free tier with a scheduled `/readyz` keep-awake ping every 10 minutes; a cold start right after a deploy can take ~1 minute.)*
+
+---
+
+## How It Works (End-to-End Architecture)
+
+![Twiggy Genie End-to-End Architecture](docs/images/architecture-end-to-end.jpg)
+
+1. **Two equal entry points:** Users order either from the **Genie Web App** (streaming SSE chat, Realtime WebRTC voice, live cart & SSE tracker, group orders, Email/Password or Google OAuth 2.0) or from **any external MCP client** (Claude, Cursor, Cana, MCP Inspector) using `Authorization: Bearer <token>`.
+2. **Genie uses `/mcp` with zero shortcuts:** Genie connects to the same **stateless Streamable HTTP `/mcp` server** using the caller's own token. Deterministic Python rules gate **Information-Only vs. Execution mode** (hiding cart mutation tools when browsing), clarifying questions, and **wait-for-yes confirmations** for order placement, cart replacement, and order cancellation.
+3. **Code-enforced guardrails underneath every call:** Every search, cart edit, preview, and placement runs through pure Python guardrails + PostgreSQL transactions — enforcing diet, 7 allergens + synonyms/dish-name fallback, closed restaurants, prompt-injection sanitization, profile-locked delivery addresses, and atomic single-use `confirmation_id` + SHA-256 cart fingerprinting (`> ₹2,000` or over-budget double-confirmation).
+4. **Live persistence & zero-worker simulation:** State lives in **PostgreSQL (17 tables)** alongside an in-memory read-only catalogue (120 restaurants, 3,000 dishes, 6 cities), an elapsed-time order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), and cached Open-Meteo city weather.
+
+> For deep-dive **High-Level Design (HLD)**, **Low-Level Design (LLD)** (ER schema, atomic checkout SQL sequence, Genie state machine, WebRTC SDP & Google PKCE flows), and **Engineering Trade-offs**, see **[docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)**.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies & Implementation Details |
+|---|---|
+| **Backend & API** | Python 3.15, FastAPI, Uvicorn, Pydantic v2, `httpx2`, Server-Sent Events (SSE) |
+| **MCP Server** | Official `mcp` Python SDK (`Streamable HTTP`, stateless JSON mode, 14 typed tools with `title` metadata) |
+| **Database** | PostgreSQL (`psycopg3` + `psycopg_pool`, advisory-locked SQL migrations `001–006`, embedded `pixeltable-pgserver` for local dev/CI) |
+| **AI & Voice** | OpenAI API (`gpt-5.4-mini` streaming tool calling) + OpenAI Realtime WebRTC transcription (`gpt-live-transcribe` / `gpt-4o-mini-transcribe`, batch + `SpeechRecognition` fallbacks) |
+| **Auth & Security** | Scrypt password hashing (`N=2^15, r=8, p=3`), SHA-256 hashed Bearer tokens, `HttpOnly; SameSite=Lax` cookies + origin CSRF checks, Google OAuth 2.0 (Authorization Code + PKCE `S256`), strict CSP (`script-src 'self'`, `style-src 'self'`, `connect-src 'self'`, zero `innerHTML`), sliding-window rate limiting |
+| **Frontend** | Zero-build HTML5, CSS3 (light/dark tokens), modular ES2022 JavaScript |
+| **Testing & CI** | Pytest (**972 tests** against real PostgreSQL), Hypothesis property tests, 40-intent LLM eval + 17-trap adversarial MCP rehearsal, GitHub Actions CI |
 
 ---
 
@@ -226,6 +254,10 @@ twiggy-genie/
 │   ├── tests.yml                      # CI test workflow
 │   └── keep-awake.yml                 # Scheduled /readyz ping
 ├── data/                              # Dataset: restaurants, dishes, 40 intents
+├── docs/                              # Deep-dive system design & architecture visuals
+│   ├── SYSTEM_DESIGN.md               # HLD, LLD (DB/SQL/state machine) & engineering trade-offs
+│   └── images/
+│       └── architecture-end-to-end.jpg # White-background end-to-end architecture diagram
 ├── twiggy/
 │   ├── main.py                        # FastAPI app assembly, security headers, /mcp & static mounts
 │   ├── core/                          # Shared infrastructure
