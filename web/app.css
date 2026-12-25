@@ -78,10 +78,11 @@ body[data-view="app"] .topbar { min-height: 48px; padding: 5px 18px; background-
 .brand { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 17px; color: var(--foreground); text-decoration: none; white-space: nowrap; }
 .brand strong { color: var(--primary); font-weight: 800; }
 .logo, .avatar {
-  display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px;
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px;
   color: var(--brand-foreground); font-weight: 800; font-size: 15px;
   background-color: var(--primary);
 }
+.logo svg { width: 25px; height: 25px; display: block; }
 .avatar { width: 34px; height: 34px; font-size: 14px; border-radius: 50%; background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to)); }
 .nav { display: flex; gap: 4px; }
 .nav a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: var(--radius-m); font-size: 14px; font-weight: 600; color: var(--muted-foreground); text-decoration: none; transition: background-color var(--fast), color var(--fast); }
@@ -171,6 +172,27 @@ input[aria-invalid="true"] { border-color: var(--error); }
     linear-gradient(120deg, var(--brand-from), var(--brand-to));
 }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 64px; align-items: center; }
+.hero-brand {
+  display: inline-flex; align-items: center; gap: 14px; margin-bottom: 22px;
+  padding: 10px 18px 10px 12px; border-radius: 18px;
+  background: var(--card); color: var(--foreground);
+  box-shadow: var(--shadow-lift);
+}
+.hero-brand-mark {
+  display: grid; place-items: center; flex: none; width: 54px; height: 54px; border-radius: 13px;
+  background: var(--primary); color: var(--brand-foreground);
+}
+.hero-brand-mark svg { width: 44px; height: 44px; display: block; }
+.hero-brand-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.1; }
+.hero-brand-name { font-size: 22px; font-weight: 800; letter-spacing: -.03em; color: var(--foreground); }
+.hero-brand-name strong { color: var(--primary); font-weight: 800; }
+.hero-brand-tagline { font-size: 12.5px; font-weight: 600; color: var(--muted-foreground); }
+.welcome-logo {
+  display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 14px;
+  margin-bottom: 12px; background: var(--primary); color: var(--brand-foreground);
+  box-shadow: var(--shadow);
+}
+.welcome-logo svg { width: 42px; height: 42px; display: block; }
 .eyebrow { display: inline-block; margin-bottom: 18px; padding: 4px 12px; border: 1px solid var(--brand-line); border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .hero h1 { font-size: 48px; line-height: 1.06; font-weight: 800; letter-spacing: -.02em; margin-bottom: 18px; }
 .hero-lead { font-size: 18px; line-height: 1.5; max-width: 34em; margin-bottom: 28px; }
