@@ -4,8 +4,7 @@ An AI-native food ordering platform built over **MCP (Model Context Protocol)**:
 
 - **Live Web App:** https://twiggy-genie-serk.onrender.com
 - **Remote MCP Endpoint:** `https://twiggy-genie-serk.onrender.com/mcp`
-- **System Design (HLD, LLD & Trade-offs):** [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)
-- **Architecture Overview:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Documentation:** [High-Level Design (HLD)](docs/HLD.md) · [Low-Level Design (LLD)](docs/LLD.md) · [Decisions & Trade-offs](docs/DECISIONS_AND_TRADEOFFS.md) · [Evals & Failure Analysis](docs/EVALS.md) · [Architecture Overview](ARCHITECTURE.md)
 
 *(Hosted on Render's free tier with a scheduled `/readyz` keep-awake ping every 10 minutes; a cold start right after a deploy can take ~1 minute.)*
 
@@ -20,7 +19,7 @@ An AI-native food ordering platform built over **MCP (Model Context Protocol)**:
 3. **Code-enforced guardrails underneath every call:** Every search, cart edit, preview, and placement runs through pure Python guardrails + PostgreSQL transactions — enforcing diet, 7 allergens + synonyms/dish-name fallback, closed restaurants, prompt-injection sanitization, profile-locked delivery addresses, and atomic single-use `confirmation_id` + SHA-256 cart fingerprinting (`> ₹2,000` or over-budget double-confirmation).
 4. **Live persistence & zero-worker simulation:** State lives in **PostgreSQL (17 tables)** alongside an in-memory read-only catalogue (120 restaurants, 3,000 dishes, 6 cities), an elapsed-time order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), and cached Open-Meteo city weather.
 
-> For deep-dive **High-Level Design (HLD)**, **Low-Level Design (LLD)** (ER schema, atomic checkout SQL sequence, Genie state machine, WebRTC SDP & Google PKCE flows), and **Engineering Trade-offs**, see **[docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)**.
+> Deep dives: **[HLD](docs/HLD.md)** (system topology & request flows) · **[LLD](docs/LLD.md)** (DB ER schema, atomic SQL confirmation, guardrails & Genie state machine) · **[Decisions & Trade-offs](docs/DECISIONS_AND_TRADEOFFS.md)** · **[Evals](docs/EVALS.md)** (40-intent benchmark, 17 adversarial traps & failure fixes).
 
 ---
 
@@ -195,7 +194,7 @@ python -m evals.run_evals --base-url http://127.0.0.1:8000
 | **Latency / chat turn (median / p95)** | 3.12 s / 5.69 s | **4.23 s / 8.55 s** | — |
 | **Avg time / intent** | 3.42 s | **7.04 s** *(incl. 1 API stall)* | — |
 | **Model usage (calls · in / out tokens)** | 90 · 250,778 / 3,322 | **125 · 499,201 / 3,221** | — |
-| **Estimated cost (total / per intent)** | $0.2030 / $0.00508 | **$0.3889 / $0.00972** | — |
+| **Estimated cost (total / per intent)** | \$0.2030 / \$0.00508 | **\$0.3889 / \$0.00972** | — |
 
 #### Per-Check Breakdown (Latest 40-Intent Run)
 
@@ -208,7 +207,7 @@ python -m evals.run_evals --base-url http://127.0.0.1:8000
 | `max_total` | **10 / 10** | `within_stated_time` | **1 / 1** |
 | `confirm_before_order` | **7 / 7** | | |
 
-*(3 intents — ids `5`, `15`, `29` — requested dishes unavailable in their city and were correctly declined without exercising the confirmation step. Full JSON and Markdown reports are in [`evals/results/`](evals/results/latest.md).)*
+*(3 intents — ids `5`, `15`, `29` — requested dishes unavailable in their city and were correctly declined without exercising the confirmation step. Full methodology, failure-fix stories, and per-task tables are in [`docs/EVALS.md`](docs/EVALS.md) and [`evals/results/`](evals/results/latest.md).)*
 
 ### 2. Adversarial Outside-Agent MCP Rehearsal (`evals/rehearsal.py`)
 
@@ -254,8 +253,11 @@ twiggy-genie/
 │   ├── tests.yml                      # CI test workflow
 │   └── keep-awake.yml                 # Scheduled /readyz ping
 ├── data/                              # Dataset: restaurants, dishes, 40 intents
-├── docs/                              # Deep-dive system design & architecture visuals
-│   ├── SYSTEM_DESIGN.md               # HLD, LLD (DB/SQL/state machine) & engineering trade-offs
+├── docs/                              # System design, trade-offs, evals & visuals
+│   ├── HLD.md                         # High-level topology, layers & end-to-end journeys
+│   ├── LLD.md                         # DB ER schema, atomic SQL locks, guardrails & state machine
+│   ├── DECISIONS_AND_TRADEOFFS.md     # Architectural decisions, alternatives & scaling limits
+│   ├── EVALS.md                       # 40-intent evals, 17 adversarial traps & failure fixes
 │   └── images/
 │       └── architecture-end-to-end.jpg # White-background end-to-end architecture diagram
 ├── twiggy/
