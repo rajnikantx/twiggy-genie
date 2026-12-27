@@ -3,7 +3,7 @@
 :root {
   --background: #FFFBF8; --foreground: #18181B;
   --app-bg: #FFFCF9; --panel: #FFFFFF;
-  --divider: #ECE4DD; --tab-track: #F7F1EB;
+  --divider: #ECE4DD; --tab-track: #F7F1EB; --chat-row: #FAF6F2;
   --bubble: #FFFFFF; --bubble-border: #E8E2DC;
   --card: #FFFFFF; --card-foreground: #18181B;
   --primary: #C4232F; --primary-hover: #A31621; --primary-foreground: #FFFFFF;
@@ -26,7 +26,7 @@
 [data-theme="dark"] {
   --background: #140D0A; --foreground: #FBEDE4;
   --app-bg: #140D0A; --panel: #19100D;
-  --divider: rgba(255, 154, 61, .2); --tab-track: #241813;
+  --divider: rgba(255, 154, 61, .2); --tab-track: #241813; --chat-row: #211511;
   --bubble: #211511; --bubble-border: #4A3228;
   --card: #211511; --card-foreground: #FBEDE4;
   --primary: #FF7A59; --primary-hover: #FF9478; --primary-foreground: #1F0A05;
@@ -290,13 +290,14 @@ input[aria-invalid="true"] { border-color: var(--error); }
 }
 .nav-new { min-height: 44px; border-radius: 10px; font-size: 13.5px; }
 .history-title { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--muted-foreground); letter-spacing: .02em; }
-.chat-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.chat-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .chat-row {
-  display: flex; align-items: center; border-radius: 9px; border-left: 3px solid transparent;
+  display: flex; align-items: center; border-radius: 10px; border-left: 3px solid transparent;
+  background: var(--chat-row);
   transition: background-color var(--fast), border-color var(--fast);
 }
-.chat-row:hover { background: var(--card); }
-.chat-row.active { background: var(--card); border-left-color: var(--primary); }
+.chat-row:hover { background: var(--muted); }
+.chat-row.active { background: var(--muted); border-left-color: var(--primary); }
 .chat-open {
   flex: 1; min-width: 0; min-height: 38px; display: flex; flex-direction: column; justify-content: center;
   padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--foreground);
