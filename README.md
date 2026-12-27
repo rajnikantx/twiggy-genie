@@ -76,13 +76,21 @@ cp .env.example .env                 # add OPENAI_API_KEY=... for Genie chat & s
 uvicorn twiggy.main:app --port 8000
 ```
 
-Open **http://localhost:8000**. On first start, the service runs SQL migrations and seeds the 120 restaurants and 3,000 dishes from `data/`. Without `OPENAI_API_KEY`, the web UI, commerce API, and `/mcp` all work normally; only Genie LLM replies and server-side voice transcription require it.
+Open **http://localhost:8000**. See **[.env.example](.env.example)** for every supported environment variable (`OPENAI_API_KEY`, optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `DATABASE_URL`, `SIMULATOR_SPEED`). On first start, the service runs SQL migrations and seeds the 120 restaurants and 3,000 dishes from `data/`. Without `OPENAI_API_KEY`, the web UI, commerce API, and `/mcp` all work normally; only Genie LLM replies and server-side voice transcription require it.
 
 ---
 
-## Authentication & Test Token Contract
+## Test Logins & Test Token Contract
 
-`POST /api/eval/token` creates a fresh user with the requested profile and returns a bearer token usable for both `/mcp` and `/api/*`. All fields are optional.
+### Live Web App Demo Account (Incognito-Ready)
+Open **https://twiggy-genie-serk.onrender.com** → click **Log in** (or use **Continue with Google** / create any new account):
+
+| Email | Password | Profile |
+|---|---|---|
+| `demo@twiggy-genie.dev` | `TwiggyDemo2026!` | Vegetarian · Peanut allergy · Bengaluru · ₹500 budget |
+
+### Automated Eval Token (`POST /api/eval/token`)
+`POST /api/eval/token` creates a fresh isolated user with the requested profile and returns a bearer token usable for both `/mcp` and `/api/*`. All fields are optional.
 
 ```bash
 curl -s -X POST https://twiggy-genie-serk.onrender.com/api/eval/token \
@@ -242,3 +250,35 @@ python -m pytest tests/app -q      # Genie agent, web CSP/UI, groups & deploy te
 ```
 
 All tests run with no OpenAI key required (Genie is tested with deterministic scripted models) and execute automatically on every push and PR via `.github/workflows/tests.yml`.
+
+---
+
+## Feature Status
+
+| Requirement | Feature | Status |
+|---|---|---|
+| **M1** | Auth & user profile (signup/login, diet, allergens, address, budget, per-user isolation) + Google OAuth 2.0 PKCE | ✅ Working live |
+| **M2** | Commerce API (search filters, ETA = prep + distance travel, menus, carts, closed-restaurant rule, order simulator) | ✅ Working live |
+| **M3** | Remote Streamable HTTP MCP server at `/mcp` (all 8 required tools + 6 extras, typed schemas, Bearer auth, atomic `confirmation_id`) | ✅ Working live |
+| **M4** | Genie web agent (multi-turn edits, clarifying questions, preview + wait-for-yes, code-gated read-only info mode & cancel/replace confirmations) | ✅ Working live |
+| **M5** | Code-enforced guardrails (allergens, diets, > ₹2,000 & budget double-confirm, sanitized descriptions, prompt-injection defense) | ✅ Working live |
+| **M6** | Reproducible eval harness (40 intents + 17 adversarial MCP traps, state-based scoring, honest metrics) | ✅ Working live |
+| **G1** | Streaming SSE replies with readable, collapsible tool-call trace | ✅ Working live |
+| **G2** | Preference memory from past orders (`Your usual:` card + `get_order_history`) | ✅ Working live |
+| **G3** | Live order tracking pushed into chat via SSE (`GET /api/orders/{id}/events`) | ✅ Working live |
+| **Bonus 1** | Real-time voice ordering (OpenAI Realtime WebRTC dictation + TTS read-aloud) | ✅ Working live |
+| **Bonus 2** | Hinglish & Devanagari Hindi (code-enforced yes/no, price, ETA & allergen parsing) | ✅ Working live |
+| **Bonus 3** | Group orders with shareable `/?group=<CODE>` links & per-member guardrails | ✅ Working live |
+| **Bonus 4** | Time-of-day & live Open-Meteo city weather suggestions | ✅ Working live |
+
+---
+
+## AI Usage Log
+
+| Stage | AI Tool / Model | How It Was Used | Human Verification & Ownership |
+|---|---|---|---|
+| **Architecture & Backend** | Antigravity AI coding assistant | Scaffolded FastAPI routers, PostgreSQL migrations (`001`–`006`), commerce guardrails, Streamable HTTP `/mcp` server, and Google OAuth 2.0 PKCE flow | Reviewed all module boundaries, SQL locks, and security invariants; verified with **972** automated pytest cases against real PostgreSQL |
+| **Frontend & UX** | Antigravity AI coding assistant | Implemented zero-build 3-column workspace, strict CSP (`'self'`), WebRTC voice bar, confirmation dialogs, and redesigned red-and-white logo | Tested interactively in browser across desktop/mobile, light/dark modes, and verified with strict CSP/no-XSS tests (`test_web.py`) |
+| **Guardrails, Evals & Debugging** | Antigravity AI coding assistant | Built `evals/run_evals.py` (40 intents) and `evals/rehearsal.py` (17 adversarial traps), diagnosed baseline misses (`31/40 → 40/40`) and the `"jain food, gluten free"` prompt regression | Re-ran live evals & adversarial rehearsals end-to-end; confirmed **40/40 (100%)** and **17/17 (100%)** with **0** safety violations |
+| **Runtime Models (Production)** | OpenAI `gpt-5.4-mini`, `gpt-live-transcribe` / `gpt-4o-mini-transcribe` | Powers Genie's multi-turn tool calling and real-time multilingual voice transcription inside the live app | Isolated behind code-enforced guardrails, atomic DB confirmations, and server-side tool gating |
+| **Documentation & Visuals** | Antigravity + `image-generator` | Generated the white-background architecture diagram (`docs/images/architecture-end-to-end.jpg`) and structured `docs/` (`HLD`, `LLD`, `DECISIONS_AND_TRADEOFFS`, `EVALS`) | Checked all metrics, links, Mermaid diagrams, and technical claims directly against the live codebase |

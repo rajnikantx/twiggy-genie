@@ -14,6 +14,8 @@ every entry point. Genie is just another client of the same MCP tools.
 
 ## Layers
 
+![Twiggy Genie End-to-End Architecture](docs/images/architecture-end-to-end.jpg)
+
 ```
  Claude / Cursor / MCP Inspector / the organisers' agent        Browser
         |  Authorization: Bearer <token>                          |  session cookie
@@ -413,6 +415,22 @@ drive `/mcp` with the official MCP client.
 - Genie is tested with a scripted model, including one that tries to place
   orders by itself.
 - The eval and rehearsal scorers have their own tests.
+
+## Trade-offs
+
+Key engineering trade-offs made in this architecture (full decision records and
+scaling paths are in [docs/DECISIONS_AND_TRADEOFFS.md](docs/DECISIONS_AND_TRADEOFFS.md)):
+
+| Area | Chosen Design | Trade-off Accepted |
+|---|---|---|
+| **MCP Transport** | Stateless Streamable HTTP (`stateless_http=True`, per-request Bearer auth) | Survives Render restarts and cold starts cleanly; does one indexed `token_hash` lookup per call. |
+| **Checkout Gate** | Atomic Postgres `UPDATE ... RETURNING` + SHA-256 cart fingerprint | Race-safe and tamper-proof against untrusted MCP agents; external agents can still preview and place in one turn without a human (only Genie enforces the human turn boundary). |
+| **Catalogue** | Seeded in Postgres, served read-only from memory | Sub-2 ms filtering and exact filter-elimination diagnostics; assumes a compact/static catalogue (large live catalogues would move to Postgres GIN/Meilisearch). |
+| **Order Simulator** | Pure elapsed-time function (`now - placed_at`) | Zero worker infrastructure and never gets stuck across deploys; real delivery apps use merchant/rider webhooks. |
+| **Agent Context** | 12-message sliding window + typed `conversations.state` JSONB | Keeps cost under \$0.01/intent and eliminates LLM ID-guessing bugs on replace/cancel; relies on live DB tools rather than early chat prose. |
+| **Browse vs. Order** | Code-level tool stripping (`CART_TOOLS` hidden on info queries) | Prevents unwanted cart edits without making the model timid on concrete food requests; unusual phrasings outside rules fall back to the model. |
+| **Voice** | Server-brokered OpenAI Realtime WebRTC (+ batch & WebSpeech fallbacks) | Sub-second live EN/Hindi/Hinglish dictation while keeping `OPENAI_API_KEY` secret and strict `connect-src 'self'` CSP intact; falls back to browser speech when no key is set. |
+| **Frontend** | Zero-build HTML/CSS/ES modules (`textContent` only) | Zero XSS surface and fast deploys; very large UI state trees would eventually justify a framework. |
 
 ## Known limits
 
