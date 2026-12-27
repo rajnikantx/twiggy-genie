@@ -3,13 +3,13 @@
 import { $, el, rupees } from "./dom.js";
 
 export const TOOL_LABELS = {
-  search_restaurants: "Searching restaurants", get_menu: "Reading a menu",
-  add_to_cart: "Adding to cart", update_cart_item: "Changing a quantity",
-  remove_from_cart: "Removing from cart", clear_cart: "Emptying the cart",
-  view_cart: "Checking the cart", preview_order: "Preparing the order preview",
-  place_order: "Placing the order", track_order: "Tracking the order",
-  cancel_order: "Cancelling the order", get_order_history: "Looking at past orders",
-  get_profile: "Reading your profile", get_suggestions: "Picking ideas for right now",
+  search_restaurants: "Search restaurants", get_menu: "Check menu",
+  add_to_cart: "Add to cart", update_cart_item: "Update cart",
+  remove_from_cart: "Remove from cart", clear_cart: "Clear cart",
+  view_cart: "View cart", preview_order: "Preview order",
+  place_order: "Place order", track_order: "Track order",
+  cancel_order: "Cancel order", get_order_history: "Order history",
+  get_profile: "Check profile", get_suggestions: "Get suggestions",
 };
 
 export function renderReplyBody(container, text) {
@@ -62,7 +62,11 @@ export function renderReplyBody(container, text) {
 function traceList(bubble) {
   let box = $(".trace", bubble);
   if (!box) {
-    box = el("details", { class: "trace" }, el("summary", { text: "Steps" }), el("ol"));
+    box = el("details", { class: "trace" },
+      el("summary", { class: "trace-summary" },
+        el("span", { class: "trace-summary-text", text: "Tool calls" }),
+        el("span", { class: "trace-summary-ms" })),
+      el("ol", { class: "trace-list" }));
     const head = $(".msg-head", bubble);
     if (head) head.after(box);
     else bubble.prepend(box);
@@ -70,22 +74,76 @@ function traceList(bubble) {
   return box;
 }
 
+function updateTraceHeader(box) {
+  const rows = [...box.querySelectorAll(".trace-row")];
+  const count = rows.length;
+  const lastLabel = rows[count - 1]?.dataset.label || "";
+  const heading = `${count} ${count === 1 ? "tool call" : "tool calls"}${lastLabel ? ` · ${lastLabel}` : ""}`;
+  $(".trace-summary-text", box).textContent = heading;
+  let totalMs = 0;
+  let hasMs = false;
+  let running = false;
+  for (const row of rows) {
+    if (row.dataset.state === "running") running = true;
+    const ms = Number(row.dataset.ms);
+    if (Number.isFinite(ms) && row.dataset.ms !== "") {
+      totalMs += ms;
+      hasMs = true;
+    }
+  }
+  const msBox = $(".trace-summary-ms", box);
+  msBox.textContent = running ? "running…" : (hasMs ? `${totalMs} ms` : "");
+}
+
+function formatRefusal(errorCode) {
+  const clean = String(errorCode || "error").replaceAll("_", " ").toLowerCase();
+  return `Blocked · ${clean}`;
+}
+
 export function finishStep(bubble, result) {
-  const outcome = [...bubble.querySelectorAll(".trace .outcome")].find((node) => node.textContent === "…");
-  if (!outcome) return;
-  outcome.className = result.ok ? "outcome ok" : "outcome failed";
-  outcome.textContent = result.ok ? "done" : `refused: ${String(result.error || "").replaceAll("_", " ").toLowerCase()}`;
+  const box = $(".trace", bubble);
+  if (!box) return;
+  const row = [...box.querySelectorAll(".trace-row")].find((node) => node.dataset.state === "running");
+  if (!row) return;
+  const ok = Boolean(result.ok);
+  row.dataset.state = ok ? "ok" : "failed";
+  const dot = $(".trace-dot", row);
+  if (dot) dot.className = `trace-dot ${ok ? "ok" : "failed"}`;
+  const outcome = $(".trace-result", row);
+  if (outcome) {
+    outcome.className = `trace-result ${ok ? "ok" : "failed"}`;
+    outcome.textContent = ok
+      ? (result.summary || "Done")
+      : formatRefusal(result.error);
+  }
+  const msEl = $(".trace-ms", row);
+  if (typeof result.duration_ms === "number" && Number.isFinite(result.duration_ms)) {
+    row.dataset.ms = String(Math.round(result.duration_ms));
+    if (msEl) msEl.textContent = `${Math.round(result.duration_ms)} ms`;
+  } else if (msEl) {
+    msEl.textContent = "";
+  }
+  updateTraceHeader(box);
 }
 
 export function addStep(bubble, call, result) {
   const box = traceList(bubble);
-  const detail = call.arguments?.query || call.arguments?.cuisine || call.arguments?.dish_id
+  const label = TOOL_LABELS[call.tool] || call.tool;
+  const arg = call.arguments?.query || call.arguments?.cuisine || call.arguments?.dish_id
     || call.arguments?.restaurant_id || call.arguments?.order_id || "";
-  const item = el("li", {}, (TOOL_LABELS[call.tool] || call.tool) + (detail ? ` (${detail})` : "") + " ",
-    el("span", { class: "outcome", text: "…" }));
-  $("ol", box).append(item);
+  const row = el("li", { class: "trace-row", "data-state": "running", "data-label": label, "data-ms": "" },
+    el("div", { class: "trace-main" },
+      el("span", { class: "trace-dot running", "aria-hidden": "true" }),
+      el("span", { class: "trace-label", text: label }),
+      arg ? el("span", { class: "trace-arg", text: String(arg) }) : null,
+      el("span", { class: "trace-sep", text: "·", "aria-hidden": "true" }),
+      el("span", { class: "trace-result running", text: "running…" })),
+    el("div", { class: "trace-meta" },
+      el("code", { class: "trace-tool", text: call.tool }),
+      el("span", { class: "trace-ms", text: "…" })));
+  $(".trace-list", box).append(row);
   if (result) finishStep(bubble, result);
-  $("summary", box).textContent = `What Genie did (${$("ol", box).children.length} steps)`;
+  else updateTraceHeader(box);
 }
 
 export function answerButtons(onAnswer, yesLabel = "Yes, place order", noLabel = "No") {

@@ -239,8 +239,10 @@ def test_a_dish_outside_the_users_diet_is_refused_whatever_the_model_wants(genie
                  diet="veg")
     reply = chat.send("add the chettinad chicken")
     assert reply["kind"] == "message" and chat.cart()["is_empty"]
-    assert reply["trace"][0] == {"tool": "add_to_cart", "arguments": {"dish_id": "D0002"},
-                                 "ok": False, "error": "DIET_VIOLATION"}
+    step = reply["trace"][0]
+    assert step["tool"] == "add_to_cart" and step["arguments"] == {"dish_id": "D0002"}
+    assert step["ok"] is False and step["error"] == "DIET_VIOLATION"
+    assert isinstance(step["duration_ms"], int) and step["duration_ms"] >= 0
 
 
 def test_a_cart_that_breaks_what_the_user_asked_for_is_not_previewed(genie, db):

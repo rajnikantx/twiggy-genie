@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -57,6 +58,49 @@ async def _silent(event: dict) -> None:
     return None
 
 
+def _summarize_tool_result(name: str, ok: bool, data: dict) -> str:
+    if not ok or not isinstance(data, dict):
+        return ""
+    if name == "search_restaurants":
+        n = len(data.get("restaurants") or [])
+        return f"{n} {'match' if n == 1 else 'matches'}"
+    if name == "get_menu":
+        n = len(data.get("dishes") or [])
+        return f"{n} {'dish' if n == 1 else 'dishes'}"
+    if name in ("add_to_cart", "update_cart_item", "remove_from_cart", "clear_cart", "view_cart"):
+        if data.get("is_empty"):
+            return "Empty cart"
+        total = data.get("total")
+        count = data.get("item_count")
+        if total is not None:
+            return f"₹{total}" + (f" · {count} {'item' if count == 1 else 'items'}" if count else "")
+    if name == "preview_order":
+        total, eta = data.get("total"), data.get("eta_minutes")
+        if total is not None and eta is not None:
+            return f"₹{total} · {eta} min"
+        return f"₹{total}" if total is not None else "Ready"
+    if name == "place_order":
+        total, oid = data.get("total"), data.get("order_id")
+        if total is not None and oid:
+            return f"₹{total} · {oid}"
+        return "Placed"
+    if name == "track_order":
+        status = str(data.get("status") or "").replace("_", " ").title()
+        return status or "Tracked"
+    if name == "cancel_order":
+        return "Cancelled"
+    if name == "get_order_history":
+        n = len(data.get("orders") or [])
+        return f"{n} {'order' if n == 1 else 'orders'}"
+    if name == "get_profile":
+        parts = [str(p) for p in (data.get("diet"), data.get("city")) if p]
+        return " · ".join(parts)
+    if name == "get_suggestions":
+        n = len(data.get("suggestions") or [])
+        return f"{n} {'pick' if n == 1 else 'picks'}"
+    return ""
+
+
 class _Turn:
     def __init__(self, tools: Tools, emit: Emit) -> None:
         self.tools, self.emit, self.trace = tools, emit, []
@@ -64,8 +108,15 @@ class _Turn:
     async def call(self, name: str, arguments: dict | None = None) -> tuple[bool, dict]:
         arguments = arguments or {}
         await self.emit({"type": "tool_call", "tool": name, "arguments": arguments})
+        started = time.perf_counter()
         ok, data = await self.tools.call(name, arguments)
-        entry = {"tool": name, "arguments": arguments, "ok": ok}
+        duration_ms = round((time.perf_counter() - started) * 1000)
+        entry: dict[str, Any] = {
+            "tool": name, "arguments": arguments, "ok": ok, "duration_ms": duration_ms,
+        }
+        summary = _summarize_tool_result(name, ok, data)
+        if summary:
+            entry["summary"] = summary
         if not ok:
             entry["error"] = data.get("code", "ERROR")
         self.trace.append(entry)
