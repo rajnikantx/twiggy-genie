@@ -1,7 +1,7 @@
 // The left sidebar: the user's past chats, newest first, and the way back into one.
 import { $, el, api, confirmDialog } from "./dom.js";
 
-let hooks = { open() {}, removed() {} };
+let hooks = { open() {}, removed() {}, prefetch() {} };
 let activeId = null;
 
 // On narrow screens the sidebar is a drawer opened by the "Chats" button.
@@ -60,8 +60,10 @@ async function remove(chat) {
 }
 
 function row(chat) {
+  const warm = () => { if (hooks.prefetch) hooks.prefetch(chat.conversation_id); };
   return el("li", { class: "chat-row", "data-id": chat.conversation_id },
     el("button", { type: "button", class: "chat-open",
+      onpointerenter: warm, onfocus: warm,
       onclick: () => { setHistoryOpen(false); hooks.open(chat.conversation_id); } },
       el("span", { class: "chat-row-title", text: chat.title }),
       el("span", { class: "chat-row-when", text: when(chat.updated_at) })),
@@ -71,10 +73,11 @@ function row(chat) {
 
 export async function refreshHistory() {
   let chats;
-  try { chats = (await api("/api/chats")).chats; } catch { return; }
+  try { chats = (await api("/api/chats")).chats; } catch { return []; }
   $("#chat-list").replaceChildren(...chats.map(row));
   $("#chat-list-empty").hidden = chats.length > 0;
   mark();
+  return chats;
 }
 
 export function clearHistory() {

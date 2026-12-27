@@ -182,9 +182,13 @@ function formatPlacedAt(iso) {
 }
 
 let cachedOrders = null;
+let cachedOrdersAt = 0;
+let ordersInFlight = null;
+const FRESH_MS = 15000;
 
 export function clearOrdersCache() {
   cachedOrders = null;
+  cachedOrdersAt = 0;
 }
 
 function renderOrdersList(list, items) {
@@ -215,23 +219,35 @@ function renderOrdersList(list, items) {
   }));
 }
 
-export async function refreshOrders() {
+export async function prefetchOrders() {
+  if (cachedOrders && Date.now() - cachedOrdersAt < FRESH_MS) return cachedOrders;
+  if (ordersInFlight) return ordersInFlight;
+  ordersInFlight = api("/api/orders")
+    .then((data) => {
+      cachedOrders = data.orders || [];
+      cachedOrdersAt = Date.now();
+      return cachedOrders;
+    })
+    .catch(() => null)
+    .finally(() => { ordersInFlight = null; });
+  return ordersInFlight;
+}
+
+export async function refreshOrders({ force = false } = {}) {
   const list = $("#orders-list");
   if (!list) return;
   if (cachedOrders) {
     renderOrdersList(list, cachedOrders);
+    if (!force && Date.now() - cachedOrdersAt < FRESH_MS) return;
   } else {
     list.replaceChildren(el("p", { class: "hint", text: "Loading past orders…" }));
   }
-  let data;
-  try {
-    data = await api("/api/orders");
-  } catch {
-    if (!cachedOrders) list.replaceChildren(el("p", { class: "hint", text: "Could not load past orders right now." }));
-    return;
+  const fresh = await prefetchOrders();
+  if (fresh) {
+    renderOrdersList(list, fresh);
+  } else if (!cachedOrders) {
+    list.replaceChildren(el("p", { class: "hint", text: "Could not load past orders right now." }));
   }
-  cachedOrders = data.orders || [];
-  renderOrdersList(list, cachedOrders);
 }
 
 // --- profile ------------------------------------------------------------------
@@ -280,10 +296,15 @@ export function renderSafeguards(profile) {
 let exploreCuisine = "All";
 let exploreQuery = "";
 let exploreTimer = null;
-const exploreCache = new Map();
+let exploreAllData = null;
+let exploreAllAt = 0;
+let exploreInFlight = null;
+const exploreQueryCache = new Map();
 
 export function clearExploreCache() {
-  exploreCache.clear();
+  exploreAllData = null;
+  exploreAllAt = 0;
+  exploreQueryCache.clear();
 }
 
 function renderExplorePills() {
@@ -305,8 +326,29 @@ export function initExplore() {
   input.addEventListener("input", () => {
     exploreQuery = input.value.trim();
     clearTimeout(exploreTimer);
-    exploreTimer = setTimeout(refreshExplore, 220);
+    // Filter locally right away when we already have all open city restaurants.
+    if (exploreAllData && !exploreQuery) {
+      refreshExplore();
+      return;
+    }
+    exploreTimer = setTimeout(refreshExplore, 180);
   });
+}
+
+function filterExploreLocally(data, cuisine, query) {
+  let list = data.restaurants || [];
+  if (cuisine && cuisine !== "All") {
+    const target = cuisine.toLowerCase();
+    list = list.filter((r) => String(r.cuisine || "").toLowerCase() === target);
+  }
+  if (query) {
+    const q = query.toLowerCase();
+    list = list.filter((r) =>
+      String(r.name || "").toLowerCase().includes(q)
+      || String(r.cuisine || "").toLowerCase().includes(q)
+      || (r.top_matching_dishes || []).some((d) => String(d.name || "").toLowerCase().includes(q)));
+  }
+  return { ...data, restaurants: list };
 }
 
 function renderExploreResults(list, data) {
@@ -343,29 +385,68 @@ function renderExploreResults(list, data) {
   }));
 }
 
+export async function prefetchExplore() {
+  if (exploreAllData && Date.now() - exploreAllAt < 60000) return exploreAllData;
+  if (exploreInFlight) return exploreInFlight;
+  // Every city has ~18-25 open restaurants; fetching limit=50 once makes all cuisine switches 0 ms.
+  exploreInFlight = api("/api/restaurants?limit=50")
+    .then((data) => {
+      exploreAllData = data;
+      exploreAllAt = Date.now();
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => { exploreInFlight = null; });
+  return exploreInFlight;
+}
+
 export async function refreshExplore() {
   const list = $("#explore-list");
   if (!list) return;
-  const key = `${exploreCuisine}|${exploreQuery.toLowerCase()}`;
-  const cached = exploreCache.get(key);
-  if (cached) {
-    renderExploreResults(list, cached);
-  } else {
-    list.replaceChildren(el("p", { class: "hint", text: "Finding open restaurants for your profile…" }));
-  }
-  const params = new URLSearchParams({ limit: "24" });
-  if (exploreCuisine && exploreCuisine !== "All") params.set("cuisine", exploreCuisine);
-  if (exploreQuery) params.set("query", exploreQuery);
-  let data;
-  try {
-    data = await api(`/api/restaurants?${params.toString()}`);
-  } catch {
-    if (!cached) list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
+  const cuisine = exploreCuisine;
+  const query = exploreQuery;
+
+  // Fast path: filter cached city restaurants instantaneously (0 ms, zero network calls for cuisine pills!).
+  if (!query) {
+    if (exploreAllData) {
+      renderExploreResults(list, filterExploreLocally(exploreAllData, cuisine, ""));
+      if (Date.now() - exploreAllAt < 60000) return;
+    } else {
+      list.replaceChildren(el("p", { class: "hint", text: "Finding open restaurants for your profile…" }));
+    }
+    const fresh = await prefetchExplore();
+    if (fresh && exploreCuisine === cuisine && !exploreQuery) {
+      renderExploreResults(list, filterExploreLocally(fresh, cuisine, ""));
+    } else if (!exploreAllData) {
+      list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
+    }
     return;
   }
-  exploreCache.set(key, data);
-  if (`${exploreCuisine}|${exploreQuery.toLowerCase()}` === key) {
-    renderExploreResults(list, data);
+
+  // Search query: show local matches immediately, then refine against full dish catalogue.
+  const key = `${cuisine}|${query.toLowerCase()}`;
+  const cached = exploreQueryCache.get(key);
+  if (cached) {
+    renderExploreResults(list, cached);
+    return;
+  }
+  if (exploreAllData) {
+    const local = filterExploreLocally(exploreAllData, cuisine, query);
+    if (local.restaurants.length) renderExploreResults(list, local);
+    else list.replaceChildren(el("p", { class: "hint", text: "Searching all dishes…" }));
+  } else {
+    list.replaceChildren(el("p", { class: "hint", text: "Searching all dishes…" }));
+  }
+  const params = new URLSearchParams({ limit: "24", query });
+  if (cuisine && cuisine !== "All") params.set("cuisine", cuisine);
+  try {
+    const data = await api(`/api/restaurants?${params.toString()}`);
+    exploreQueryCache.set(key, data);
+    if (exploreCuisine === cuisine && exploreQuery === query) {
+      renderExploreResults(list, data);
+    }
+  } catch {
+    if (!exploreAllData) list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
   }
 }
 

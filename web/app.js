@@ -5,7 +5,8 @@ import {
 } from "./chat_render.js";
 import {
   initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm,
-  refreshOrders, clearOrdersCache, initExplore, refreshExplore, clearExploreCache,
+  refreshOrders, prefetchOrders, clearOrdersCache, initExplore, refreshExplore,
+  prefetchExplore, clearExploreCache,
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
@@ -78,8 +79,10 @@ function setSideTab(tab) {
 
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
 $("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
+$("#nav-explore").addEventListener("pointerenter", () => prefetchExplore());
 $("#nav-explore").addEventListener("click", () => setPanel("explore"));
 $("#nav-profile").addEventListener("click", () => setPanel("profile"));
+$("#nav-orders").addEventListener("pointerenter", () => prefetchOrders());
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
 $("#composer-prefs").addEventListener("click", () => setPanel("profile"));
 $("#safeguards-edit").addEventListener("click", () => setPanel("profile"));
@@ -217,6 +220,24 @@ $("#msg").addEventListener("keydown", (event) => {
 });
 
 const chatCache = new Map();
+const chatInFlight = new Map();
+const CHAT_FRESH_MS = 20000;
+
+function prefetchChat(id) {
+  if (!id) return null;
+  const entry = chatCache.get(id);
+  if (entry && Date.now() - entry.at < CHAT_FRESH_MS) return Promise.resolve(entry.data);
+  if (chatInFlight.has(id)) return chatInFlight.get(id);
+  const req = api(`/api/chat/${encodeURIComponent(id)}`)
+    .then((saved) => {
+      chatCache.set(id, { data: saved, at: Date.now() });
+      return saved;
+    })
+    .catch(() => null)
+    .finally(() => { chatInFlight.delete(id); });
+  chatInFlight.set(id, req);
+  return req;
+}
 
 function renderSavedConversation(saved) {
   messages.replaceChildren();
@@ -239,22 +260,21 @@ async function restoreConversation(name) {
   const cached = targetId ? chatCache.get(targetId) : null;
   let restored = false;
   if (cached) {
-    restored = renderSavedConversation(cached);
+    restored = renderSavedConversation(cached.data);
     updateWelcome();
     showIdeas(!restored);
     setActiveChat(restored ? targetId : null);
+    if (Date.now() - cached.at < CHAT_FRESH_MS) return;
   } else {
     messages.replaceChildren();
   }
 
   if (targetId) {
-    try {
-      const saved = await api(`/api/chat/${encodeURIComponent(targetId)}`);
-      chatCache.set(targetId, saved);
-      if (conversationId !== targetId) return;
+    const saved = await prefetchChat(targetId);
+    if (conversationId !== targetId) return;
+    if (saved) {
       restored = renderSavedConversation(saved);
-    } catch {
-      if (conversationId !== targetId) return;
+    } else if (!cached) {
       chatCache.delete(targetId);
       conversationId = null;
       sessionStorage.removeItem(CONVERSATION_KEY);
@@ -428,11 +448,24 @@ async function enter(account) {
     resumeOrder(),
   ];
   if (pendingGroup) tasks.push(startGroup(pendingGroup));
-  await Promise.allSettled(tasks);
+  const [, historyResult] = await Promise.allSettled(tasks);
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
   sessionStorage.removeItem(IDEA_KEY);
   if (idea) send(idea);
+
+  // Quietly warm Explore nearby, Past orders, and the latest 2 chats in the background
+  // so clicking any tab or recent chat opens instantly (0 ms).
+  const chats = historyResult.status === "fulfilled" && Array.isArray(historyResult.value)
+    ? historyResult.value : [];
+  setTimeout(() => {
+    if (!userId) return;
+    prefetchExplore();
+    prefetchOrders();
+    for (const chat of chats.slice(0, 2)) {
+      if (chat.conversation_id !== conversationId) prefetchChat(chat.conversation_id);
+    }
+  }, 350);
 }
 
 for (const button of document.querySelectorAll("[data-auth]")) {
@@ -494,7 +527,7 @@ initPanels({
   onTrack: () => { setPanel("chat"); setSideTab("cart"); },
   onProfileSaved: () => { clearSuggestionsCache(); clearExploreCache(); if (!$("#chips").hidden) loadSuggestions(); },
 });
-initHistory({ open: openChat, removed: () => { chatCache.clear(); newChat(); } });
+initHistory({ open: openChat, prefetch: prefetchChat, removed: () => { chatCache.clear(); newChat(); } });
 initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });
 initGroup({
   note,
