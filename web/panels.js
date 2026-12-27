@@ -7,6 +7,29 @@ export function initPanels(callbacks) { hooks = callbacks; }
 // --- cart ---------------------------------------------------------------------
 
 const KIND = { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" };
+const DIET_LABELS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
+const EXPLORE_CUISINES = ["All", "North Indian", "South Indian", "Biryani", "Chinese", "Desserts", "Street Food", "Healthy"];
+
+function bagIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.9");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of [
+    "M6 7h12l1 13H5L6 7z",
+    "M9 7V5a3 3 0 0 1 6 0v2",
+  ]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
 
 export async function refreshCart() {
   try { renderCart(await api("/api/cart")); } catch { /* the next refresh will try again */ }
@@ -29,7 +52,7 @@ export function renderCart(cart) {
   if (cartTab) cartTab.textContent = `Cart (${count})`;
   if (cart.is_empty) {
     box.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "empty-icon", "aria-hidden": "true", text: "🛒" }),
+      el("div", { class: "empty-bag" }, bagIcon()),
       el("p", { text: "Your cart is empty." }),
       el("p", { class: "hint", text: "Ask Genie for something and it shows up here." })));
     return;
@@ -228,6 +251,104 @@ export function fillProfile(profile) {
   }
   fields.other.value = profile.allergens.filter((name) => !known.has(name)).join(", ");
   $("#profile-status").textContent = "";
+  renderSafeguards(profile);
+}
+
+export function renderSafeguards(profile) {
+  const list = $("#safeguards-list");
+  if (!list || !profile) return;
+  const diet = DIET_LABELS[profile.diet] || profile.diet || "Non-veg";
+  const allergens = (profile.allergens || []).length
+    ? profile.allergens.map((a) => a.replaceAll("_", " ")).join(", ")
+    : "None set";
+  const budget = profile.budget ? rupees(profile.budget) : "No cap";
+  const city = profile.city || "Bengaluru";
+  list.replaceChildren(
+    el("div", { class: "sg-row" },
+      el("dt", {}, el("span", { class: "sg-dot" }), "Diet"),
+      el("dd", { text: diet })),
+    el("div", { class: "sg-row" },
+      el("dt", {}, el("span", { class: "sg-dot warn" }), "Avoid"),
+      el("dd", { text: allergens, title: allergens })),
+    el("div", { class: "sg-row" },
+      el("dt", {}, el("span", { class: "sg-dot brand" }), "Budget · City"),
+      el("dd", { text: `${budget} · ${city}` })));
+}
+
+// --- Explore nearby view ------------------------------------------------------
+
+let exploreCuisine = "All";
+let exploreQuery = "";
+let exploreTimer = null;
+
+function renderExplorePills() {
+  const box = $("#explore-cuisines");
+  if (!box) return;
+  box.replaceChildren(...EXPLORE_CUISINES.map((cuisine) =>
+    el("button", {
+      type: "button",
+      class: cuisine === exploreCuisine ? "cuisine-pill active" : "cuisine-pill",
+      text: cuisine,
+      onclick: () => { exploreCuisine = cuisine; renderExplorePills(); refreshExplore(); },
+    })));
+}
+
+export function initExplore() {
+  renderExplorePills();
+  const input = $("#explore-search");
+  if (!input) return;
+  input.addEventListener("input", () => {
+    exploreQuery = input.value.trim();
+    clearTimeout(exploreTimer);
+    exploreTimer = setTimeout(refreshExplore, 220);
+  });
+}
+
+export async function refreshExplore() {
+  const list = $("#explore-list");
+  if (!list) return;
+  list.replaceChildren(el("p", { class: "hint", text: "Finding open restaurants for your profile…" }));
+  const params = new URLSearchParams({ limit: "24" });
+  if (exploreCuisine && exploreCuisine !== "All") params.set("cuisine", exploreCuisine);
+  if (exploreQuery) params.set("query", exploreQuery);
+  let data;
+  try {
+    data = await api(`/api/restaurants?${params.toString()}`);
+  } catch {
+    list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
+    return;
+  }
+  const sub = $("#explore-sub");
+  if (sub && data.city) {
+    sub.textContent = `Open in ${data.city} · filtered automatically for your diet and allergens.`;
+  }
+  const items = data.restaurants || [];
+  if (!items.length) {
+    list.replaceChildren(el("p", { class: "hint", text: "No open restaurants matched that filter for your profile." }));
+    return;
+  }
+  list.replaceChildren(...items.map((rest) => {
+    const topDish = (rest.top_matching_dishes || [])[0];
+    const meta = [rest.cuisine, rest.eta_minutes ? `${rest.eta_minutes} min` : "", rest.distance_km ? `${rest.distance_km} km` : ""]
+      .filter(Boolean).join(" · ");
+    return el("article", { class: "rest-card" },
+      el("div", { class: "rest-top" },
+        el("div", { class: "rest-name", text: rest.name }),
+        el("span", { class: "rest-rating", text: `${Number(rest.rating).toFixed(1)} ★` })),
+      el("div", { class: "rest-meta", text: meta }),
+      topDish && el("div", { class: "rest-dish" },
+        el("strong", { text: topDish.name }),
+        el("span", { text: rupees(topDish.price) })),
+      el("div", { class: "rest-actions" },
+        el("button", {
+          type: "button", class: "btn primary small", text: "Order with Genie",
+          onclick: () => hooks.send(`Order from ${rest.name}`),
+        }),
+        el("button", {
+          type: "button", class: "btn secondary small", text: "See menu",
+          onclick: () => hooks.send(`Show me the menu for ${rest.name}`),
+        })));
+  }));
 }
 
 export function initProfileForm() {

@@ -3,7 +3,10 @@ import { $, el, api, streamChat, rupees } from "./dom.js";
 import {
   TOOL_LABELS, renderReplyBody, addStep, finishStep, answerButtons, previewCard,
 } from "./chat_render.js";
-import { initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm, refreshOrders, clearOrdersCache } from "./panels.js";
+import {
+  initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm,
+  refreshOrders, clearOrdersCache, initExplore, refreshExplore,
+} from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
 import { initGroup, startGroup, stopGroup, openGroupTab } from "./group.js";
@@ -54,10 +57,13 @@ function setPanel(panel) {
   $("#side-pane").hidden = panel !== "chat";
   $("#profile-view").hidden = panel !== "profile";
   $("#orders-view").hidden = panel !== "orders";
+  $("#explore-view").hidden = panel !== "explore";
+  $("#nav-explore").setAttribute("aria-pressed", String(panel === "explore"));
   $("#nav-orders").setAttribute("aria-pressed", String(panel === "orders"));
   $("#nav-profile").setAttribute("aria-pressed", String(panel === "profile"));
   setHistoryOpen(false);
   if (panel === "orders") refreshOrders();
+  if (panel === "explore") refreshExplore();
 }
 
 function setSideTab(tab) {
@@ -72,10 +78,17 @@ function setSideTab(tab) {
 
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
 $("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
+$("#nav-explore").addEventListener("click", () => setPanel("explore"));
 $("#nav-profile").addEventListener("click", () => setPanel("profile"));
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
+$("#composer-prefs").addEventListener("click", () => setPanel("profile"));
+$("#safeguards-edit").addEventListener("click", () => setPanel("profile"));
+$("#explore-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#orders-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
+for (const card of document.querySelectorAll("[data-craving]")) {
+  card.addEventListener("click", () => send(card.dataset.craving));
+}
 
 // --- chat -----------------------------------------------------------------------
 
@@ -125,8 +138,9 @@ function showReply({ bubble, body }, data) {
 
 function setBusy(value) {
   busy = value;
-  $("#send").disabled = value;
-  $("#send").textContent = value ? "Sending…" : "Send";
+  const btn = $("#send");
+  btn.disabled = value;
+  btn.setAttribute("aria-label", value ? "Sending message" : "Send message");
 }
 
 async function send(raw) {
@@ -219,7 +233,10 @@ async function restoreConversation(name) {
       sessionStorage.removeItem(CONVERSATION_KEY);
     }
   }
-  $("#chat-greeting").textContent = name ? `Hi ${name}, I’m Genie` : "Hi, I’m Genie";
+  const first = (name || "").trim().split(/\s+/)[0];
+  $("#chat-subtitle").textContent = first
+    ? `Hi ${first} — tell me your budget, delivery time, or what to avoid. I’ll order only after you say yes.`
+    : "Tell me your budget, delivery time, or what to avoid — I’ll order only after you say yes.";
   updateWelcome();
   showIdeas(!restored);
   if (!restored) loadSuggestions();
@@ -456,6 +473,7 @@ initGroup({
   onJoin: () => { setPanel("chat"); setSideTab("group"); },
 });
 initProfileForm();
+initExplore();
 setMode("login");
 loadAuthProviders();
 try {

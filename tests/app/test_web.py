@@ -57,7 +57,10 @@ def test_the_page_has_no_inline_script_or_style_for_the_policy_to_block():
 def test_every_file_the_page_refers_to_is_served(client):
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     referenced = set(re.findall(r'(?:href|src)="(/static/[^"?]+)', html))
-    assert referenced == {"/static/app.css", "/static/app.js", "/static/favicon.svg"}
+    assert referenced == {
+        "/static/app.css", "/static/app.js", "/static/favicon.svg",
+        "/static/img/biryani.jpg", "/static/img/paneer.jpg", "/static/img/desserts.jpg",
+    }
     # Styles and script carry the same version number, so a browser never mixes old and new.
     versions = re.findall(r'/static/app\.(?:css|js)\?v=(\d+)"', html)
     assert len(versions) == 2 and len(set(versions)) == 1
@@ -69,7 +72,8 @@ def test_every_file_the_page_refers_to_is_served(client):
     for path in sorted(referenced):
         response = client.get(path)
         assert response.status_code == 200, path
-        expected = {"css": "text/css", "svg": "image/svg+xml"}.get(path.rsplit(".", 1)[1], "javascript")
+        expected = {"css": "text/css", "svg": "image/svg+xml", "jpg": "image/jpeg"}.get(
+            path.rsplit(".", 1)[1], "javascript")
         assert expected in response.headers["content-type"], path
         # Re-checked on every load, so a deploy never leaves old styles beside a new page.
         assert response.headers["cache-control"] == "no-cache", path
@@ -211,9 +215,10 @@ def test_after_signin_views_tabs_and_dom_ids_are_wired():
     dynamic_ids = set(re.findall(r'id:\s*"([^"]+)"', js))
     referenced_ids = set(re.findall(r'\$\("#([a-zA-Z0-9_-]+)"\)', js))
     assert not (referenced_ids - static_ids - dynamic_ids), referenced_ids - static_ids - dynamic_ids
-    for required in ("chat-view", "profile-view", "orders-view", "side-pane",
-                     "tab-cart", "tab-group", "nav-orders", "nav-profile",
-                     "profile-back", "orders-back", "orders-list", "logout",
+    for required in ("chat-view", "profile-view", "orders-view", "explore-view", "side-pane",
+                     "tab-cart", "tab-group", "nav-explore", "nav-orders", "nav-profile",
+                     "explore-back", "explore-list", "profile-back", "orders-back", "orders-list",
+                     "safeguards-edit", "safeguards-list", "composer-prefs", "logout",
                      "voice-wave", "voice-timer", "voice-cancel"):
         assert required in static_ids, required
 

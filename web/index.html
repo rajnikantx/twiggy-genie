@@ -7,8 +7,8 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=30">
-  <script type="module" src="/static/app.js?v=30"></script>
+  <link rel="stylesheet" href="/static/app.css?v=31">
+  <script type="module" src="/static/app.js?v=31"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -285,6 +285,7 @@
       <ul id="chat-list" class="chat-list"></ul>
       <p id="chat-list-empty" class="hint">Your past chats will appear here.</p>
       <div class="history-footer">
+        <button type="button" id="nav-explore" class="nav-pill" aria-pressed="false">Explore nearby</button>
         <button type="button" id="nav-orders" class="nav-pill" aria-pressed="false">Past orders</button>
         <button type="button" id="nav-profile" class="nav-pill nav-profile" aria-pressed="false" aria-label="Your profile">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -302,7 +303,7 @@
       <div class="chat-inner">
         <div id="chat-welcome" class="chat-welcome">
           <span class="welcome-logo" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="38" height="38">
+            <svg viewBox="0 0 64 64" width="34" height="34">
               <path d="M9.5 28.5C13.5 32 18 33.4 22.8 33.4L21.5 36.6C15.8 36.6 11.8 33.8 9.5 28.5Z" fill="currentColor"/>
               <path d="M24 35.4C25.2 30.8 36.8 30.8 38 35.4Z" fill="currentColor"/>
               <path d="M17.5 37.2H44.5C43.4 45.2 38 49.6 31 49.6C24 49.6 18.6 45.2 17.5 37.2Z" fill="currentColor"/>
@@ -313,8 +314,22 @@
               <path d="M38.8 24C41.8 21.2 44.6 18.6 47.6 15.8" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
           </span>
-          <h1 id="chat-greeting">Hi, I’m Genie</h1>
-          <p>Tell me what you feel like eating. I’ll order only after you say yes.</p>
+          <h1 id="chat-greeting">What are you <span>craving</span>?</h1>
+          <p id="chat-subtitle">Tell me your budget, delivery time, or what to avoid — I’ll order only after you say yes.</p>
+          <div class="cravings" aria-label="Popular cravings">
+            <button type="button" class="craving-card" data-craving="Order Hyderabadi biryani">
+              <img src="/static/img/biryani.jpg" alt="" loading="eager">
+              <span class="craving-label"><strong>Biryani</strong><span>Fragrant &amp; hearty</span></span>
+            </button>
+            <button type="button" class="craving-card" data-craving="Something spicy with paneer under ₹350">
+              <img src="/static/img/paneer.jpg" alt="" loading="eager">
+              <span class="craving-label"><strong>Spicy Paneer</strong><span>Rich North Indian</span></span>
+            </button>
+            <button type="button" class="craving-card" data-craving="A dessert under ₹150">
+              <img src="/static/img/desserts.jpg" alt="" loading="eager">
+              <span class="craving-label"><strong>Desserts</strong><span>Sweet under ₹150</span></span>
+            </button>
+          </div>
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
         <div class="chat-bottom">
@@ -322,6 +337,13 @@
           <div id="chips" class="chips" aria-label="Ideas to try"></div>
           <p id="voice-status" class="voice-status" role="status"></p>
           <form id="composer" class="composer">
+            <button type="button" id="composer-prefs" class="circle-btn prefs-btn" aria-label="Edit diet, allergies and budget" title="Diet, allergies &amp; budget">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6"></line><circle cx="9" cy="6" r="2.2" fill="var(--card)"></circle>
+                <line x1="4" y1="12" x2="20" y2="12"></line><circle cx="15" cy="12" r="2.2" fill="var(--card)"></circle>
+                <line x1="4" y1="18" x2="20" y2="18"></line><circle cx="10" cy="18" r="2.2" fill="var(--card)"></circle>
+              </svg>
+            </button>
             <label class="sr-only" for="msg">Message to Genie</label>
             <textarea id="msg" rows="1" maxlength="1000" placeholder="Something spicy under ₹300, no peanuts"></textarea>
             <div id="voice-wave" class="voice-wave" aria-hidden="true" hidden>
@@ -346,8 +368,15 @@
                 <path d="M17 9l5 6M22 9l-5 6"></path>
               </svg>
             </button>
-            <button type="submit" id="send" class="btn primary pill-send">Send</button>
+            <button type="submit" id="send" class="btn primary icon-send" aria-label="Send message" title="Send">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+              <span class="sr-only">Send</span>
+            </button>
           </form>
+          <p class="composer-note">Simulated orders only · Diet, allergens &amp; budget enforced in code.</p>
         </div>
       </div>
     </section>
@@ -419,6 +448,22 @@
       </form>
     </section>
 
+    <section id="explore-view" class="panel-page explore-page" aria-label="Explore nearby restaurants" hidden>
+      <div class="explore-head">
+        <div>
+          <h1>Explore nearby</h1>
+          <p id="explore-sub" class="profile-sub">Open restaurants filtered automatically for your diet and allergens.</p>
+        </div>
+        <button type="button" id="explore-back" class="btn secondary pill-btn">Back to chat</button>
+      </div>
+      <div class="explore-controls">
+        <label class="sr-only" for="explore-search">Search restaurants or dishes</label>
+        <input id="explore-search" type="search" placeholder="Search dishes or restaurants (e.g. biryani, dosa, paneer)…">
+        <div id="explore-cuisines" class="explore-cuisines" role="group" aria-label="Filter by cuisine"></div>
+      </div>
+      <div id="explore-list" class="explore-grid"></div>
+    </section>
+
     <section id="orders-view" class="panel-page orders-page" aria-label="Past orders" hidden>
       <button type="button" id="orders-back" class="btn secondary pill-btn orders-back">Back to chat</button>
       <h1>Past orders</h1>
@@ -436,6 +481,13 @@
         <section class="order-box" id="order-card" aria-labelledby="order-title" hidden>
           <h3 id="order-title">Order tracking</h3>
           <div id="order"></div>
+        </section>
+        <section class="safeguards-card" aria-labelledby="safeguards-title">
+          <div class="safeguards-head">
+            <h3 id="safeguards-title">Active guardrails</h3>
+            <button type="button" id="safeguards-edit" class="link-btn">Edit</button>
+          </div>
+          <dl id="safeguards-list" class="safeguards-list"></dl>
         </section>
       </section>
 
