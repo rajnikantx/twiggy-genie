@@ -220,7 +220,7 @@ def test_after_signin_views_tabs_and_dom_ids_are_wired():
     for required in ("chat-view", "profile-view", "orders-view", "explore-view", "side-pane",
                      "tab-cart", "tab-group", "nav-explore", "nav-orders", "nav-profile",
                      "explore-back", "explore-list", "profile-back", "orders-back", "orders-list",
-                     "safeguards-edit", "safeguards-list", "composer-prefs", "logout",
+                     "safeguards-edit", "safeguards-list", "logout",
                      "voice-wave", "voice-timer", "voice-cancel"):
         assert required in static_ids, required
 

@@ -91,7 +91,6 @@ $("#nav-explore").addEventListener("click", () => setPanel("explore"));
 $("#nav-profile").addEventListener("click", () => setPanel("profile"));
 $("#nav-orders").addEventListener("pointerenter", () => prefetchOrders());
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
-$("#composer-prefs").addEventListener("click", () => setPanel("profile"));
 $("#safeguards-edit").addEventListener("click", () => setPanel("profile"));
 $("#explore-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });

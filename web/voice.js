@@ -11,7 +11,6 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const HasMedia = Boolean(navigator.mediaDevices?.getUserMedia);
 const HasWebRTC = Boolean(HasMedia && window.RTCPeerConnection);
 const HasRecorder = Boolean(HasMedia && window.MediaRecorder);
-const SPEAK_KEY = "twiggy.speak";
 const DEFAULT_PLACEHOLDER = "Something spicy under ₹300, no peanuts";
 const MAX_RECORD_MS = 45000;
 const LIVE_INTERVAL_MS = 1400;
@@ -27,7 +26,6 @@ let activeSession = null;   // { stop(sendNow), cancel() } while recording
 let busyConnecting = false;
 let serverVoiceAvailable = true;
 let realtimeVoiceAvailable = true;
-let speakOn = localStorage.getItem(SPEAK_KEY) === "on";
 
 function formatElapsed(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -568,7 +566,6 @@ export function finishVoiceAndSend() {
 
 export function initVoice({ onText }) {
   const ui = createVoiceUI();
-  const speakButton = $("#speak");
 
   if (HasWebRTC || HasRecorder || Recognition) {
     ui.mic.hidden = false;
@@ -591,41 +588,13 @@ export function initVoice({ onText }) {
     });
     if (ui.cancelButton) ui.cancelButton.addEventListener("click", () => activeSession?.cancel());
   }
-
-  function showSpeak() {
-    const label = speakOn ? "Read aloud: on" : "Read aloud: off";
-    speakButton.setAttribute("aria-pressed", String(speakOn));
-    speakButton.setAttribute("aria-label", label);
-    speakButton.title = label;
-    const onIcon = $(".speak-on", speakButton);
-    const offIcon = $(".speak-off", speakButton);
-    if (onIcon) onIcon.hidden = !speakOn;
-    if (offIcon) offIcon.hidden = speakOn;
-  }
-  if ("speechSynthesis" in window) {
-    speakButton.hidden = false;
-    showSpeak();
-    speakButton.addEventListener("click", () => {
-      speakOn = !speakOn;
-      localStorage.setItem(SPEAK_KEY, speakOn ? "on" : "off");
-      if (!speakOn) window.speechSynthesis.cancel();
-      showSpeak();
-    });
-  }
 }
 
 export function setVoiceStatus(message) {
   $("#voice-status").textContent = message;
 }
 
-export function speak(text) {
-  if (!speakOn || !("speechSynthesis" in window) || !text) return;
-  window.speechSynthesis.cancel();
-  const content = String(text).slice(0, 600);
-  const words = new SpeechSynthesisUtterance(content);
-  words.lang = /[\u0900-\u097f]/.test(content) ? "hi-IN" : "en-IN";
-  window.speechSynthesis.speak(words);
-}
+export function speak() {}
 
 export function stopSpeaking() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
