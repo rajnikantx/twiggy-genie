@@ -73,7 +73,7 @@ export function renderCart(cart) {
     el("ul", { class: "rows" },
       el("li", { class: "total" }, el("span", { text: "Total" }), el("span", { text: rupees(cart.total) }))),
     el("p", { class: "facts", text: `Arrives in about ${cart.eta_minutes} minutes` }),
-    cart.warnings.map((warning) => el("p", { class: "notice", text: warning })),
+    ...(cart.warnings || []).map((warning) => el("p", { class: "notice", text: warning })),
     el("button", { type: "button", class: "btn primary wide", text: "Review order",
       disabled: !cart.can_order, onclick: () => hooks.send("place the order") }));
 }
@@ -128,7 +128,7 @@ function renderOrder(order) {
   const reached = new Set(order.timeline.filter((step) => step.reached).map((step) => step.status));
   const cancelled = order.status === "CANCELLED";
   $("#order-card").hidden = false;
-  $("#order").replaceChildren(
+  $("#order").replaceChildren(...[
     el("p", {},
       el("span", { class: cancelled ? "status cancelled" : "status", text: LABEL[order.status] || order.status }),
       order.order_id && el("span", { class: "hint", text: ` · ${order.order_id}` })),
@@ -139,7 +139,8 @@ function renderOrder(order) {
     order.seconds_until_delivered !== null && el("p", { class: "hint",
       text: `Demo clock: about ${order.seconds_until_delivered} seconds to delivery.` }),
     order.can_cancel && el("div", { class: "actions" },
-      el("button", { type: "button", class: "btn secondary", text: "Cancel order", onclick: () => cancelOrder(order) })));
+      el("button", { type: "button", class: "btn secondary", text: "Cancel order", onclick: () => cancelOrder(order) })),
+  ].filter(Boolean));
 }
 
 // Show an order and follow it live. The server pushes each status change.
