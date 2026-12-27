@@ -5,7 +5,7 @@ import {
 } from "./chat_render.js";
 import {
   initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm,
-  refreshOrders, clearOrdersCache, initExplore, refreshExplore,
+  refreshOrders, clearOrdersCache, initExplore, refreshExplore, clearExploreCache,
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
@@ -132,6 +132,7 @@ function showReply({ bubble, body }, data) {
     trackOrder(data.order);
   }
   setActiveChat(conversationId);
+  chatCache.delete(conversationId);
   refreshHistory();            // a new chat appears in the sidebar; this one moves to the top
   speak(data.reply);
 }
@@ -215,28 +216,52 @@ $("#msg").addEventListener("keydown", (event) => {
   }
 });
 
-async function restoreConversation(name) {
+const chatCache = new Map();
+
+function renderSavedConversation(saved) {
   messages.replaceChildren();
-  let restored = false;
-  if (conversationId) {
-    try {
-      const saved = await api(`/api/chat/${encodeURIComponent(conversationId)}`);
-      let last = null;
-      for (const message of saved.messages) {
-        last = addMessage(message.role === "user" ? "user" : "genie", message.content);
-        for (const step of message.trace || []) addStep(last.bubble, step, step);
-      }
-      if (saved.awaiting_confirmation && last) last.bubble.append(answerButtons(send));
-      restored = saved.messages.length > 0;
-    } catch {
-      conversationId = null;
-      sessionStorage.removeItem(CONVERSATION_KEY);
-    }
+  let last = null;
+  for (const message of saved.messages || []) {
+    last = addMessage(message.role === "user" ? "user" : "genie", message.content);
+    for (const step of message.trace || []) addStep(last.bubble, step, step);
   }
+  if (saved.awaiting_confirmation && last) last.bubble.append(answerButtons(send));
+  return (saved.messages || []).length > 0;
+}
+
+async function restoreConversation(name) {
+  const targetId = conversationId;
   const first = (name || "").trim().split(/\s+/)[0];
   $("#chat-subtitle").textContent = first
     ? `Hi ${first} — tell me your budget, delivery time, or what to avoid. I’ll order only after you say yes.`
     : "Tell me your budget, delivery time, or what to avoid — I’ll order only after you say yes.";
+
+  const cached = targetId ? chatCache.get(targetId) : null;
+  let restored = false;
+  if (cached) {
+    restored = renderSavedConversation(cached);
+    updateWelcome();
+    showIdeas(!restored);
+    setActiveChat(restored ? targetId : null);
+  } else {
+    messages.replaceChildren();
+  }
+
+  if (targetId) {
+    try {
+      const saved = await api(`/api/chat/${encodeURIComponent(targetId)}`);
+      chatCache.set(targetId, saved);
+      if (conversationId !== targetId) return;
+      restored = renderSavedConversation(saved);
+    } catch {
+      if (conversationId !== targetId) return;
+      chatCache.delete(targetId);
+      conversationId = null;
+      sessionStorage.removeItem(CONVERSATION_KEY);
+      messages.replaceChildren();
+      restored = false;
+    }
+  }
   updateWelcome();
   showIdeas(!restored);
   if (!restored) loadSuggestions();
@@ -371,6 +396,7 @@ async function loadAuthProviders() {
 
 function showAuth(next = "login") {
   $("#who").textContent = "";
+  loadAuthProviders();
   setMode(next);
   setView("auth");
   $(next === "signup" ? "#name" : "#email").focus();
@@ -395,13 +421,14 @@ async function enter(account) {
   fillProfile(account.profile);
   const pendingGroup = sessionStorage.getItem(GROUP_CODE_KEY) || "";
   sessionStorage.removeItem(GROUP_CODE_KEY);
-  await Promise.allSettled([
+  const tasks = [
     restoreConversation(userName),
     refreshHistory(),
     refreshCart(),
     resumeOrder(),
-    startGroup(pendingGroup),
-  ]);
+  ];
+  if (pendingGroup) tasks.push(startGroup(pendingGroup));
+  await Promise.allSettled(tasks);
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
   sessionStorage.removeItem(IDEA_KEY);
@@ -454,6 +481,8 @@ $("#logout").addEventListener("click", async () => {
   stopGroup();
   clearHistory();
   clearOrdersCache();
+  clearExploreCache();
+  chatCache.clear();
   showLanding();
 });
 
@@ -463,9 +492,9 @@ initPanels({
   send,
   note,
   onTrack: () => { setPanel("chat"); setSideTab("cart"); },
-  onProfileSaved: () => { clearSuggestionsCache(); if (!$("#chips").hidden) loadSuggestions(); },
+  onProfileSaved: () => { clearSuggestionsCache(); clearExploreCache(); if (!$("#chips").hidden) loadSuggestions(); },
 });
-initHistory({ open: openChat, removed: newChat });
+initHistory({ open: openChat, removed: () => { chatCache.clear(); newChat(); } });
 initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });
 initGroup({
   note,
@@ -475,10 +504,10 @@ initGroup({
 initProfileForm();
 initExplore();
 setMode("login");
-loadAuthProviders();
 try {
   await enter(await api("/api/auth/me"));
 } catch {
+  loadAuthProviders();
   if (oauthError) {
     showAuth("login");
     const problem = $("#auth-error");

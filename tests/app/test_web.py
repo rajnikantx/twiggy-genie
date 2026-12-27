@@ -59,6 +59,8 @@ def test_every_file_the_page_refers_to_is_served(client):
     referenced = set(re.findall(r'(?:href|src)="(/static/[^"?]+)', html))
     assert referenced == {
         "/static/app.css", "/static/app.js", "/static/favicon.svg",
+        "/static/dom.js", "/static/chat_render.js", "/static/panels.js",
+        "/static/history.js", "/static/voice.js", "/static/group.js",
         "/static/img/biryani.jpg", "/static/img/paneer.jpg", "/static/img/desserts.jpg",
     }
     # Styles and script carry the same version number, so a browser never mixes old and new.

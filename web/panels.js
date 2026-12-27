@@ -280,6 +280,11 @@ export function renderSafeguards(profile) {
 let exploreCuisine = "All";
 let exploreQuery = "";
 let exploreTimer = null;
+const exploreCache = new Map();
+
+export function clearExploreCache() {
+  exploreCache.clear();
+}
 
 function renderExplorePills() {
   const box = $("#explore-cuisines");
@@ -304,20 +309,7 @@ export function initExplore() {
   });
 }
 
-export async function refreshExplore() {
-  const list = $("#explore-list");
-  if (!list) return;
-  list.replaceChildren(el("p", { class: "hint", text: "Finding open restaurants for your profile…" }));
-  const params = new URLSearchParams({ limit: "24" });
-  if (exploreCuisine && exploreCuisine !== "All") params.set("cuisine", exploreCuisine);
-  if (exploreQuery) params.set("query", exploreQuery);
-  let data;
-  try {
-    data = await api(`/api/restaurants?${params.toString()}`);
-  } catch {
-    list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
-    return;
-  }
+function renderExploreResults(list, data) {
   const sub = $("#explore-sub");
   if (sub && data.city) {
     sub.textContent = `Open in ${data.city} · filtered automatically for your diet and allergens.`;
@@ -349,6 +341,32 @@ export async function refreshExplore() {
           onclick: () => hooks.send(`Show me the menu for ${rest.name}`),
         })));
   }));
+}
+
+export async function refreshExplore() {
+  const list = $("#explore-list");
+  if (!list) return;
+  const key = `${exploreCuisine}|${exploreQuery.toLowerCase()}`;
+  const cached = exploreCache.get(key);
+  if (cached) {
+    renderExploreResults(list, cached);
+  } else {
+    list.replaceChildren(el("p", { class: "hint", text: "Finding open restaurants for your profile…" }));
+  }
+  const params = new URLSearchParams({ limit: "24" });
+  if (exploreCuisine && exploreCuisine !== "All") params.set("cuisine", exploreCuisine);
+  if (exploreQuery) params.set("query", exploreQuery);
+  let data;
+  try {
+    data = await api(`/api/restaurants?${params.toString()}`);
+  } catch {
+    if (!cached) list.replaceChildren(el("p", { class: "hint", text: "Could not load restaurants right now." }));
+    return;
+  }
+  exploreCache.set(key, data);
+  if (`${exploreCuisine}|${exploreQuery.toLowerCase()}` === key) {
+    renderExploreResults(list, data);
+  }
 }
 
 export function initProfileForm() {

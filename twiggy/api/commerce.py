@@ -44,9 +44,8 @@ def _first(source: Any, *names: str) -> Any:
     return None
 
 
-def _profile(request: Request, caller: Caller) -> dict:
-    with request.app.state.db.connection() as conn:
-        return accounts.get_profile(conn, caller.id)
+def _profile(caller: Caller) -> dict:
+    return caller.profile
 
 
 def _speed(request: Request) -> float:
@@ -64,7 +63,7 @@ def restaurants(request: Request, caller: Caller = Depends(current_user)) -> dic
     exclude = [part for value in q.getlist("exclude_allergens") for part in value.split(",")
                if part.strip()]
     return search_restaurants(
-        request.app.state.catalogue, _profile(request, caller),
+        request.app.state.catalogue, _profile(caller),
         city=q.get("city"), cuisine=q.get("cuisine"), query=_first(q, "query", "q"),
         veg_only=_flag(_first(q, "veg_only", "veg"), "veg_only"),
         max_price=q.get("max_price"), min_rating=q.get("min_rating"),
@@ -79,7 +78,7 @@ def restaurants(request: Request, caller: Caller = Depends(current_user)) -> dic
 def menu(restaurant_id: str, request: Request, caller: Caller = Depends(current_user)) -> dict:
     q = request.query_params
     return get_menu(
-        request.app.state.catalogue, _profile(request, caller), restaurant_id,
+        request.app.state.catalogue, _profile(caller), restaurant_id,
         query=_first(q, "query", "q"), max_price=q.get("max_price"), max_spice=q.get("max_spice"),
         only_allowed=_flag(q.get("only_allowed"), "only_allowed"))
 
@@ -90,10 +89,9 @@ def suggestions(request: Request, caller: Caller = Depends(current_user)) -> dic
     q = request.query_params
     state = request.app.state
     with state.db.connection() as conn:
-        profile = accounts.get_profile(conn, caller.id)
         usual = orders.usual_order(conn, state.catalogue, caller.id)
-    return suggest(state.catalogue, profile, meal=q.get("meal"), count=q.get("count"),
-                   weather=state.weather.for_city(profile.get("city")), usual=usual)
+    return suggest(state.catalogue, caller.profile, meal=q.get("meal"), count=q.get("count"),
+                   weather=state.weather.for_city(caller.profile.get("city")), usual=usual)
 
 
 # --- group orders -------------------------------------------------------------

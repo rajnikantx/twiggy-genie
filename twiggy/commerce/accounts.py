@@ -120,12 +120,15 @@ def issue_token(conn: psycopg.Connection, user_id: int, kind: str, ttl_days: int
 
 
 def resolve_token(conn: psycopg.Connection, token: str) -> dict | None:
-    """The user a token belongs to, or None if it is unknown, expired or revoked."""
+    """The user and live profile a token belongs to, or None if unknown/expired/revoked."""
     if not token or len(token) > MAX_TOKEN_LENGTH:
         return None
     return conn.execute(
-        "select u.id, u.email, u.name, u.is_eval, t.id as token_id "
-        "from api_tokens t join users u on u.id = t.user_id "
+        "select u.id, u.email, u.name, u.is_eval, t.id as token_id, "
+        "p.diet, p.allergens, p.city, p.address, p.lat, p.lng, p.budget "
+        "from api_tokens t "
+        "join users u on u.id = t.user_id "
+        "join profiles p on p.user_id = u.id "
         "where t.token_hash = %s and t.revoked_at is null and t.expires_at > now()",
         (hash_token(token),),
     ).fetchone()

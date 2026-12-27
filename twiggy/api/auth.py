@@ -112,17 +112,14 @@ def logout(request: Request, response: Response, caller: Caller = Depends(curren
 
 
 @router.get("/api/auth/me")
-def me(request: Request, caller: Caller = Depends(current_user)) -> dict:
-    with request.app.state.db.connection() as conn:
-        profile = accounts.get_profile(conn, caller.id)
+def me(caller: Caller = Depends(current_user)) -> dict:
     return {"user": {"id": caller.id, "email": caller.email, "name": caller.name},
-            "profile": profile}
+            "profile": caller.profile}
 
 
 @router.get("/api/profile")
-def read_profile(request: Request, caller: Caller = Depends(current_user)) -> dict:
-    with request.app.state.db.connection() as conn:
-        return accounts.get_profile(conn, caller.id)
+def read_profile(caller: Caller = Depends(current_user)) -> dict:
+    return caller.profile
 
 
 @router.put("/api/profile")

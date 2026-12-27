@@ -29,8 +29,10 @@ class Database:
             # prepare_threshold=None: no server-side prepared statements, so the
             # service also works through a hosted connection pooler.
             kwargs={"row_factory": dict_row, "prepare_threshold": None},
-            # Hosted free databases drop idle connections: test one before using it.
-            check=ConnectionPool.check_connection,
+            # Hosted free databases drop idle connections: recycle them proactively
+            # in the background instead of adding a blocking ping to every request.
+            max_idle=120,
+            max_lifetime=600,
             open=True,
         )
         self._pool.wait(timeout=60)

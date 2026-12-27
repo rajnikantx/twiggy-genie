@@ -19,12 +19,13 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 @dataclass(frozen=True)
 class Caller:
-    """The signed-in user behind a request."""
+    """The signed-in user (and live profile) behind a request."""
     id: int
     email: str
     name: str
     is_eval: bool
     token_id: int
+    profile: dict[str, Any]
 
 
 async def json_body(request: Request) -> Any:
@@ -113,8 +114,9 @@ def current_user(request: Request) -> Caller:
         raise _unauthorized()
     if from_cookie and request.method not in _SAFE_METHODS:
         _check_same_site(request, state.settings)
+    profile = {field: row[field] for field in accounts.PROFILE_FIELDS}
     return Caller(id=row["id"], email=row["email"], name=row["name"],
-                  is_eval=row["is_eval"], token_id=row["token_id"])
+                  is_eval=row["is_eval"], token_id=row["token_id"], profile=profile)
 
 
 def client_ip(request: Request) -> str:
