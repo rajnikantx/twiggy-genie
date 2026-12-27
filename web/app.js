@@ -77,6 +77,13 @@ function setSideTab(tab) {
   $("#group-pane").hidden = isCart;
 }
 
+$(".brand").addEventListener("click", (event) => {
+  if (document.body.dataset.view === "app") {
+    event.preventDefault();
+    setPanel("chat");
+    $("#msg").focus();
+  }
+});
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
 $("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
 $("#nav-explore").addEventListener("pointerenter", () => prefetchExplore());
@@ -454,18 +461,18 @@ async function enter(account) {
   sessionStorage.removeItem(IDEA_KEY);
   if (idea) send(idea);
 
-  // Quietly warm Explore nearby, Past orders, and the latest 2 chats in the background
-  // so clicking any tab or recent chat opens instantly (0 ms).
+  // Quietly warm Explore nearby, Past orders, and the latest chat ONE AT A TIME
+  // so background prefetches never saturate DB_POOL_MAX=5 or block real clicks.
   const chats = historyResult.status === "fulfilled" && Array.isArray(historyResult.value)
     ? historyResult.value : [];
-  setTimeout(() => {
+  setTimeout(async () => {
     if (!userId) return;
-    prefetchExplore();
-    prefetchOrders();
-    for (const chat of chats.slice(0, 2)) {
-      if (chat.conversation_id !== conversationId) prefetchChat(chat.conversation_id);
-    }
-  }, 350);
+    await prefetchExplore();
+    if (!userId) return;
+    await prefetchOrders();
+    const nextChat = chats.find((c) => c.conversation_id !== conversationId);
+    if (userId && nextChat) await prefetchChat(nextChat.conversation_id);
+  }, 500);
 }
 
 for (const button of document.querySelectorAll("[data-auth]")) {
