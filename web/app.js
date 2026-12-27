@@ -81,8 +81,7 @@ function setSideTab(tab) {
 $(".brand").addEventListener("click", (event) => {
   if (document.body.dataset.view === "app") {
     event.preventDefault();
-    setPanel("chat");
-    $("#msg").focus();
+    newChat();
   }
 });
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
