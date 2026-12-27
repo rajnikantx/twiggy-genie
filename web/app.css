@@ -316,12 +316,11 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .nav-pill {
   min-height: 40px; width: 100%; border: 1px solid var(--input-border); border-radius: 10px;
   background: var(--card); color: var(--foreground); font: inherit; font-weight: 600; font-size: 13px;
-  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; cursor: pointer;
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 12px; cursor: pointer;
   transition: background-color var(--fast), border-color var(--fast), color var(--fast);
 }
 .nav-pill:hover { background: var(--muted); }
 .nav-pill[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
-.nav-profile { justify-content: flex-start; }
 .nav-profile svg { flex: none; width: 20px; height: 20px; color: var(--primary); }
 .history-toggle, .scrim { display: none; }
 
