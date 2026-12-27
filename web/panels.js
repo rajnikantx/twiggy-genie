@@ -327,6 +327,11 @@ export function clearExploreCache() {
   exploreQueryCache.clear();
 }
 
+export function getCachedRestaurants() {
+  if (!exploreAllData?.restaurants) return null;
+  return [...exploreAllData.restaurants].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
+}
+
 function renderExplorePills() {
   const box = $("#explore-cuisines");
   if (!box) return;

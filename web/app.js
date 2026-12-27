@@ -10,7 +10,9 @@ import {
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
-import { initGroup, startGroup, stopGroup, openGroupTab } from "./group.js";
+import {
+  initGroup, startGroup, stopGroup, openGroupTab, prefetchGroup, clearGroupPlacesCache,
+} from "./group.js";
 
 const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
 const CONVERSATION_KEY = "twiggy.conversation";
@@ -85,6 +87,7 @@ $(".brand").addEventListener("click", (event) => {
   }
 });
 $("#tab-cart").addEventListener("click", () => setSideTab("cart"));
+$("#tab-group").addEventListener("pointerenter", () => prefetchGroup());
 $("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
 $("#nav-explore").addEventListener("pointerenter", () => prefetchExplore());
 $("#nav-explore").addEventListener("click", () => setPanel("explore"));
@@ -468,6 +471,8 @@ async function enter(account) {
     if (!userId) return;
     await prefetchExplore();
     if (!userId) return;
+    await prefetchGroup();
+    if (!userId) return;
     await prefetchOrders();
     const nextChat = chats.find((c) => c.conversation_id !== conversationId);
     if (userId && nextChat) await prefetchChat(nextChat.conversation_id);
@@ -531,7 +536,12 @@ initPanels({
   send,
   note,
   onTrack: () => { setPanel("chat"); setSideTab("cart"); },
-  onProfileSaved: () => { clearSuggestionsCache(); clearExploreCache(); if (!$("#chips").hidden) loadSuggestions(); },
+  onProfileSaved: () => {
+    clearSuggestionsCache();
+    clearExploreCache();
+    clearGroupPlacesCache();
+    if (!$("#chips").hidden) loadSuggestions();
+  },
 });
 initHistory({ open: openChat, prefetch: prefetchChat, removed: () => { chatCache.clear(); newChat(); } });
 initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });

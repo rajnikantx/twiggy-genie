@@ -2,14 +2,19 @@
 // (host only) review and place it. The server enforces every rule; this file
 // only shows what it says.
 import { $, el, api, rupees, confirmDialog } from "./dom.js";
+import { prefetchExplore, getCachedRestaurants } from "./panels.js";
 
 const REFRESH_MS = 5000;
+const FRESH_MS = 15000;
 let hooks = { note() {}, placed() {}, onJoin() {} };
 let timer = null;
 let current = null;      // the group as the server last described it
 let menuFor = null;      // restaurant id the dish list was loaded for
 let dishes = [];
 let cachedPlaces = null; // cached restaurant list for the start-group dropdown
+let groupData = null;    // last GET /api/group payload
+let groupLoadedAt = 0;
+let groupInFlight = null;
 let tabOpened = false;   // lazy-load start UI only when user opens the Group tab
 let pending = null;      // {confirmation_id, group} after the host's preview
 let told = "";           // the last "it was placed / cancelled" note shown
@@ -33,14 +38,58 @@ function put(...children) {
   $("#group").replaceChildren(...children.flat().filter(Boolean));
 }
 
+export function clearGroupPlacesCache() {
+  cachedPlaces = null;
+  groupLoadedAt = 0;
+  if (!current && $("#group-start")) $("#group").replaceChildren();
+}
+
 export function stopGroup() {
   stopPolling();
   current = null;
   pending = null;
   menuFor = null;
   cachedPlaces = null;
+  groupData = null;
+  groupLoadedAt = 0;
+  groupInFlight = null;
   tabOpened = false;
   $("#group").replaceChildren();
+}
+
+async function loadPlaces() {
+  if (cachedPlaces) return cachedPlaces;
+  const fromExplore = getCachedRestaurants();
+  if (fromExplore) {
+    cachedPlaces = fromExplore;
+    return cachedPlaces;
+  }
+  const explored = await prefetchExplore();
+  if (explored?.restaurants) {
+    cachedPlaces = [...explored.restaurants].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
+    return cachedPlaces;
+  }
+  try {
+    cachedPlaces = (await api("/api/restaurants?limit=30&sort=rating")).restaurants;
+  } catch {
+    cachedPlaces = [];
+  }
+  return cachedPlaces;
+}
+
+export async function prefetchGroup() {
+  if (groupData && Date.now() - groupLoadedAt < FRESH_MS) return groupData;
+  if (groupInFlight) return groupInFlight;
+  groupInFlight = api("/api/group")
+    .then(async (data) => {
+      groupData = data;
+      groupLoadedAt = Date.now();
+      if (data?.group) await loadMenu(data.group);
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => { groupInFlight = null; });
+  return groupInFlight;
 }
 
 export async function openGroupTab() {
@@ -49,7 +98,29 @@ export async function openGroupTab() {
     ensurePolling();
     return;
   }
-  await refresh();
+  // Fast path: background/hover prefetch already answered — render in 0 ms!
+  if (groupData && Date.now() - groupLoadedAt < FRESH_MS) {
+    if (groupData.group) {
+      ensurePolling();
+      await show(groupData.group);
+      return;
+    }
+    if (cachedPlaces || getCachedRestaurants()) {
+      await showStart();
+      return;
+    }
+  }
+  // Cold click (within first ~300ms of login): show instant placeholder & fetch in parallel.
+  const box = $("#group");
+  if (box && !box.children.length) {
+    box.replaceChildren(el("p", { class: "hint", text: "Loading group order…" }));
+  }
+  const [data] = await Promise.all([prefetchGroup(), loadPlaces()]);
+  if (!data) {
+    await showStart();
+    return;
+  }
+  await applyGroupState(data);
 }
 
 export async function startGroup(pendingCode = "") {
@@ -75,9 +146,7 @@ export async function startGroup(pendingCode = "") {
   }
 }
 
-async function refresh() {
-  let data;
-  try { data = await api("/api/group"); } catch { return; }
+async function applyGroupState(data) {
   if (data.group) {
     ensurePolling();
     return show(data.group);
@@ -97,6 +166,16 @@ async function refresh() {
   if (tabOpened) await showStart();
 }
 
+async function refresh() {
+  let data;
+  try {
+    data = await api("/api/group");
+    groupData = data;
+    groupLoadedAt = Date.now();
+  } catch { return; }
+  await applyGroupState(data);
+}
+
 async function act(work) {
   const problem = $("#group-error");
   if (problem) problem.hidden = true;
@@ -113,10 +192,7 @@ async function act(work) {
 
 async function showStart() {
   if ($("#group-start")) return;   // already showing; do not wipe what the user is typing
-  if (!cachedPlaces) {
-    try { cachedPlaces = (await api("/api/restaurants?limit=30&sort=rating")).restaurants; } catch { cachedPlaces = []; }
-  }
-  const places = cachedPlaces;
+  const places = await loadPlaces();
   const pick = el("select", { id: "group-restaurant" },
     places.map((place) => el("option", { value: place.id, text: `${place.name} · ${place.cuisine}` })));
   const code = el("input", { id: "group-code", maxlength: "6", autocomplete: "off",
@@ -238,6 +314,8 @@ async function leave() {
   if (!left) return;
   hooks.note(left.message);
   current = null;
+  groupData = { group: null };
+  groupLoadedAt = Date.now();
   $("#group").replaceChildren();
   showStart();
 }
@@ -284,6 +362,8 @@ async function place() {
       confirmation_id: pending.confirmation_id, acknowledge_high_value: pending.asked } });
     pending = null;
     current = null;
+    groupData = { group: null };
+    groupLoadedAt = Date.now();
     $("#group").replaceChildren();
     hooks.note("Group order placed.");
     hooks.placed(order);
