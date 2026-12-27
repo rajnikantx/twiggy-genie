@@ -110,9 +110,37 @@ Unrecognized profile values (e.g. `"diet": "keto"`) return `400 INVALID_PROFILE`
 
 ## MCP Server (`/mcp`)
 
-Send a user bearer token in `Authorization: Bearer <token>` on every request. Get a token either from `POST /api/eval/token` (fresh test profile, above) or `POST /api/auth/login` (your own account — any profile edits made in the web app apply immediately to the same token).
+Every request to `/mcp` authenticates the caller with `Authorization: Bearer twg_...`. All profile rules (diet, allergens, budget, city, delivery address) are enforced server-side for the user that owns the token.
 
-### Connect from Any AI Client or IDE
+### Step 1: Get a Bearer Token (`twg_...`)
+
+**Option A — Instant test profile (no signup required):**
+```bash
+curl -s -X POST https://twiggy-genie-serk.onrender.com/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+# {"token": "twg_..."}
+```
+
+**Option B — Your own account (email & password, or the demo login):**
+```bash
+curl -s -X POST https://twiggy-genie-serk.onrender.com/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "demo@twiggy-genie.dev", "password": "TwiggyDemo2026!"}'
+# {"token": "twg_...", "user": {...}, "profile": {...}}
+```
+*(Need a new account first? Use `POST /api/auth/signup` instead. Any profile changes you make later in the web app apply immediately to the same token.)*
+
+**Option C — Named personal MCP token (revocable per client):**
+```bash
+curl -s -X POST https://twiggy-genie-serk.onrender.com/api/tokens \
+  -H "Authorization: Bearer twg_..." \
+  -H "Content-Type: application/json" \
+  -d '{"label": "claude-code"}'
+# {"id": ..., "label": "claude-code", "token": "twg_..."}   (revoke via DELETE /api/tokens/{id})
+```
+
+### Step 2: Connect from Your AI Client or IDE
 
 #### 1. Claude Code (CLI)
 ```bash
