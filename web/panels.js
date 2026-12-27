@@ -287,8 +287,11 @@ export function renderSafeguards(profile) {
       el("dt", {}, el("span", { class: "sg-dot warn" }), "Avoid"),
       el("dd", { text: allergens, title: allergens })),
     el("div", { class: "sg-row" },
-      el("dt", {}, el("span", { class: "sg-dot brand" }), "Budget · City"),
-      el("dd", { text: `${budget} · ${city}` })));
+      el("dt", {}, el("span", { class: "sg-dot budget" }), "Budget"),
+      el("dd", { text: budget })),
+    el("div", { class: "sg-row" },
+      el("dt", {}, el("span", { class: "sg-dot city" }), "City"),
+      el("dd", { text: city })));
 }
 
 // --- Explore nearby view ------------------------------------------------------
