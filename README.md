@@ -110,7 +110,19 @@ Unrecognized profile values (e.g. `"diet": "keto"`) return `400 INVALID_PROFILE`
 
 ## MCP Server (`/mcp`)
 
-Send the bearer token in `Authorization: Bearer <token>` on every request.
+Send a user bearer token in `Authorization: Bearer <token>` on every request. Get a token either from `POST /api/eval/token` (fresh test profile, above) or `POST /api/auth/login` (your own account — any profile edits made in the web app apply immediately to the same token).
+
+### Connect from Any AI Client or IDE
+
+#### 1. Claude Code (CLI)
+```bash
+claude mcp add --transport http twiggy https://twiggy-genie-serk.onrender.com/mcp \
+  --header "Authorization: Bearer twg_..."
+```
+Then run `/mcp` inside Claude Code to verify `twiggy` is connected, and ask e.g. *"Find something spicy under ₹300 that arrives in 30 minutes"*.
+
+#### 2. Antigravity IDE / Cursor / Streamable HTTP Clients
+Add to **`~/.gemini/config/mcp_config.json`** (Antigravity — or open **Plugins → Installed → MCP Servers** / **… → MCP Servers** in the IDE) or **`.cursor/mcp.json`** (Cursor):
 
 ```json
 {
@@ -123,7 +135,28 @@ Send the bearer token in `Authorization: Bearer <token>` on every request.
 }
 ```
 
-**MCP Inspector:** run `npx @modelcontextprotocol/inspector`, select **Streamable HTTP**, enter the `/mcp` URL, and add the `Authorization: Bearer twg_...` header.
+#### 3. Claude Desktop (via `mcp-remote` bridge)
+Add to `claude_desktop_config.json` (useful when a desktop client only accepts stdio servers or doesn't expose custom auth headers):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://twiggy-genie-serk.onrender.com/mcp",
+        "--header",
+        "Authorization: Bearer twg_..."
+      ]
+    }
+  }
+}
+```
+
+#### 4. MCP Inspector
+Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, enter `https://twiggy-genie-serk.onrender.com/mcp`, and add header `Authorization: Bearer twg_...`.
 
 ### Exposed Tools (14)
 
