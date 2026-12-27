@@ -5,8 +5,8 @@ import {
 } from "./chat_render.js";
 import {
   initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm,
-  refreshOrders, prefetchOrders, clearOrdersCache, initExplore, refreshExplore,
-  prefetchExplore, clearExploreCache,
+  clearProfileStatus, refreshOrders, prefetchOrders, clearOrdersCache, initExplore,
+  refreshExplore, prefetchExplore, clearExploreCache,
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
@@ -63,6 +63,7 @@ function setPanel(panel) {
   $("#nav-orders").setAttribute("aria-pressed", String(panel === "orders"));
   $("#nav-profile").setAttribute("aria-pressed", String(panel === "profile"));
   setHistoryOpen(false);
+  clearProfileStatus();
   if (panel === "orders") refreshOrders();
   if (panel === "explore") refreshExplore();
 }

@@ -253,6 +253,22 @@ export async function refreshOrders({ force = false } = {}) {
 // --- profile ------------------------------------------------------------------
 
 const form = () => $("#profile-form");
+let profileStatusTimer = null;
+let profileSaveBtnTimer = null;
+
+export function clearProfileStatus() {
+  clearTimeout(profileStatusTimer);
+  profileStatusTimer = null;
+  clearTimeout(profileSaveBtnTimer);
+  profileSaveBtnTimer = null;
+  const status = $("#profile-status");
+  if (status) {
+    status.className = "form-status";
+    status.textContent = "";
+  }
+  const saveBtn = $("#profile-save");
+  if (saveBtn) saveBtn.textContent = "Save profile";
+}
 
 export function fillProfile(profile) {
   const fields = form().elements;
@@ -266,7 +282,7 @@ export function fillProfile(profile) {
     known.add(box.value);
   }
   fields.other.value = profile.allergens.filter((name) => !known.has(name)).join(", ");
-  $("#profile-status").textContent = "";
+  clearProfileStatus();
   renderSafeguards(profile);
 }
 
@@ -454,6 +470,8 @@ export async function refreshExplore() {
 }
 
 export function initProfileForm() {
+  form().addEventListener("input", clearProfileStatus);
+  form().addEventListener("change", clearProfileStatus);
   form().addEventListener("submit", async (event) => {
     event.preventDefault();
     const fields = form().elements;
@@ -469,13 +487,21 @@ export function initProfileForm() {
       } }));
       status.className = "form-status";
       status.textContent = "Saved. Genie uses this from your next message.";
+      profileStatusTimer = setTimeout(() => {
+        status.textContent = "";
+        profileStatusTimer = null;
+      }, 4000);
       if (saveBtn) {
         saveBtn.textContent = "Saved ✓";
-        setTimeout(() => { saveBtn.textContent = "Save profile"; }, 2000);
+        profileSaveBtnTimer = setTimeout(() => {
+          saveBtn.textContent = "Save profile";
+          profileSaveBtnTimer = null;
+        }, 2000);
       }
       refreshCart();
       if (hooks.onProfileSaved) hooks.onProfileSaved();
     } catch (error) {
+      clearProfileStatus();
       status.className = "form-status bad";
       status.textContent = error.message;
     }
