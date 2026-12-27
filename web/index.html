@@ -7,14 +7,14 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=43">
+  <link rel="stylesheet" href="/static/app.css?v=44">
   <link rel="modulepreload" href="/static/dom.js">
   <link rel="modulepreload" href="/static/chat_render.js">
   <link rel="modulepreload" href="/static/panels.js">
   <link rel="modulepreload" href="/static/history.js">
   <link rel="modulepreload" href="/static/voice.js">
   <link rel="modulepreload" href="/static/group.js">
-  <script type="module" src="/static/app.js?v=43"></script>
+  <script type="module" src="/static/app.js?v=44"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -365,7 +365,9 @@
               <span class="sr-only">Send</span>
             </button>
           </form>
-          <p class="composer-note">Protected by your diet, allergen &amp; budget rules · Orders only after you confirm.</p>
+          <p class="composer-note">
+            <button type="button" id="connect-ai-btn" class="connect-ai-btn">🔌 Connect an AI assistant</button>
+          </p>
         </div>
       </div>
     </section>
@@ -473,8 +475,13 @@
         </section>
         <section class="safeguards-card" aria-labelledby="safeguards-title">
           <div class="safeguards-head">
-            <h3 id="safeguards-title">Active guardrails</h3>
-            <button type="button" id="safeguards-edit" class="link-btn">Edit</button>
+            <h3 id="safeguards-title">Your preferences</h3>
+            <button type="button" id="safeguards-edit" class="link-btn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
+              </svg>
+              <span>Edit</span>
+            </button>
           </div>
           <dl id="safeguards-list" class="safeguards-list"></dl>
         </section>
@@ -493,6 +500,27 @@
       <div class="modal-actions">
         <button type="button" id="confirm-cancel" class="btn secondary pill-btn">Cancel</button>
         <button type="button" id="confirm-ok" class="btn primary pill-btn">Confirm</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="mcp-dialog" class="modal" aria-labelledby="mcp-dialog-title">
+    <div class="modal-card mcp-modal-card">
+      <h2 id="mcp-dialog-title">🔌 Connect an AI assistant</h2>
+      <p class="modal-msg">Order through Twiggy from Claude Code, Antigravity IDE, Cursor, or Claude Desktop over Streamable HTTP MCP.</p>
+      <div class="mcp-field">
+        <span class="mcp-label">MCP endpoint</span>
+        <code id="mcp-dialog-url" class="mcp-code"></code>
+      </div>
+      <div class="mcp-field">
+        <span class="mcp-label">Claude Code command</span>
+        <pre id="mcp-dialog-cmd" class="mcp-pre"></pre>
+      </div>
+      <p id="mcp-dialog-status" class="hint" role="status"></p>
+      <div class="modal-actions">
+        <button type="button" id="mcp-dialog-token" class="btn secondary pill-btn">Generate token</button>
+        <button type="button" id="mcp-dialog-copy" class="btn primary pill-btn">Copy command</button>
+        <button type="button" id="mcp-dialog-close" class="btn quiet pill-btn">Close</button>
       </div>
     </div>
   </dialog>

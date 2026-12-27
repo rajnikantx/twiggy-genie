@@ -10,7 +10,7 @@ const KIND = { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" 
 const DIET_LABELS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
 const EXPLORE_CUISINES = ["All", "North Indian", "South Indian", "Biryani", "Chinese", "Desserts", "Street Food", "Healthy"];
 
-function bagIcon() {
+function prefIcon(kind) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -19,11 +19,28 @@ function bagIcon() {
   svg.setAttribute("stroke-width", "1.9");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("class", `sg-ico ${kind}`);
   svg.setAttribute("aria-hidden", "true");
-  for (const d of [
-    "M6 7h12l1 13H5L6 7z",
-    "M9 7V5a3 3 0 0 1 6 0v2",
-  ]) {
+  const paths = {
+    diet: [
+      "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z",
+      "M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12",
+    ],
+    allergies: [
+      "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+      "M12 8v4",
+      "M12 16h.01",
+    ],
+    budget: [
+      "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1",
+      "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
+    ],
+    city: [
+      "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z",
+      "M12 10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    ],
+  }[kind] || [];
+  for (const d of paths) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
     svg.append(path);
@@ -52,9 +69,16 @@ export function renderCart(cart) {
   if (cartTab) cartTab.textContent = `Cart (${count})`;
   if (cart.is_empty) {
     box.replaceChildren(el("div", { class: "empty" },
-      el("div", { class: "empty-bag" }, bagIcon()),
-      el("p", { text: "Your cart is empty." }),
-      el("p", { class: "hint", text: "Ask Genie for something and it shows up here." })));
+      el("img", {
+        class: "empty-cart-img",
+        src: "/static/img/empty-cart.png",
+        alt: "",
+        width: "108",
+        height: "103",
+        decoding: "async",
+      }),
+      el("p", { class: "empty-title", text: "Your cart is empty" }),
+      el("p", { class: "hint", text: "Ask Genie for a recommendation or explore nearby restaurants." })));
     return;
   }
   const lines = el("ul", { class: "lines" }, cart.items.map((item) => el("li", { class: "line" },
@@ -293,21 +317,21 @@ export function renderSafeguards(profile) {
   const diet = DIET_LABELS[profile.diet] || profile.diet || "Non-veg";
   const allergens = (profile.allergens || []).length
     ? profile.allergens.map((a) => a.replaceAll("_", " ")).join(", ")
-    : "None set";
+    : "None";
   const budget = profile.budget ? rupees(profile.budget) : "No cap";
   const city = profile.city || "Bengaluru";
   list.replaceChildren(
     el("div", { class: "sg-row" },
-      el("dt", {}, el("span", { class: "sg-dot" }), "Diet"),
+      el("dt", {}, prefIcon("diet"), "Diet"),
       el("dd", { text: diet })),
     el("div", { class: "sg-row" },
-      el("dt", {}, el("span", { class: "sg-dot warn" }), "Avoid"),
+      el("dt", {}, prefIcon("allergies"), "Allergies"),
       el("dd", { text: allergens, title: allergens })),
     el("div", { class: "sg-row" },
-      el("dt", {}, el("span", { class: "sg-dot budget" }), "Budget"),
+      el("dt", {}, prefIcon("budget"), "Budget"),
       el("dd", { text: budget })),
     el("div", { class: "sg-row" },
-      el("dt", {}, el("span", { class: "sg-dot city" }), "City"),
+      el("dt", {}, prefIcon("city"), "City"),
       el("dd", { text: city })));
 }
 

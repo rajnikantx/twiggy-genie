@@ -95,6 +95,54 @@ $("#nav-profile").addEventListener("click", () => setPanel("profile"));
 $("#nav-orders").addEventListener("pointerenter", () => prefetchOrders());
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
 $("#safeguards-edit").addEventListener("click", () => setPanel("profile"));
+
+let mintedMcpToken = "";
+function renderMcpModal() {
+  const url = `${location.origin}/mcp`;
+  const token = mintedMcpToken || "YOUR_TWIGGY_TOKEN";
+  $("#mcp-dialog-url").textContent = url;
+  $("#mcp-dialog-cmd").textContent =
+    `claude mcp add --transport http twiggy ${url} --header "Authorization: Bearer ${token}"`;
+}
+$("#connect-ai-btn").addEventListener("click", () => {
+  renderMcpModal();
+  $("#mcp-dialog-status").textContent = mintedMcpToken
+    ? "Your personal MCP token is ready in the command above."
+    : "Click Generate token to create a personal bearer token for your account.";
+  const dlg = $("#mcp-dialog");
+  if (typeof dlg.showModal === "function") dlg.showModal();
+});
+$("#mcp-dialog-token").addEventListener("click", async () => {
+  const btn = $("#mcp-dialog-token");
+  const status = $("#mcp-dialog-status");
+  btn.disabled = true;
+  status.textContent = "Generating token…";
+  try {
+    const created = await api("/api/tokens", { method: "POST" });
+    mintedMcpToken = created.token;
+    renderMcpModal();
+    status.textContent = "Token created and inserted above. Copy the command before closing.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("#mcp-dialog-copy").addEventListener("click", async () => {
+  const btn = $("#mcp-dialog-copy");
+  try {
+    await navigator.clipboard.writeText($("#mcp-dialog-cmd").textContent);
+    btn.textContent = "Copied ✓";
+    setTimeout(() => { btn.textContent = "Copy command"; }, 1800);
+  } catch {
+    $("#mcp-dialog-status").textContent = "Select and copy the command above.";
+  }
+});
+$("#mcp-dialog-close").addEventListener("click", () => $("#mcp-dialog").close());
+$("#mcp-dialog").addEventListener("click", (event) => {
+  if (event.target === $("#mcp-dialog")) $("#mcp-dialog").close();
+});
+
 $("#explore-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#orders-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
@@ -518,6 +566,7 @@ $("#auth-form").addEventListener("submit", async (event) => {
 $("#logout").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch { /* already signed out */ }
   userId = null;
+  mintedMcpToken = "";
   conversationId = null;
   sessionStorage.removeItem(CONVERSATION_KEY);
   clearSuggestionsCache();
