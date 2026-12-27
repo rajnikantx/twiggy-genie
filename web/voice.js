@@ -594,9 +594,47 @@ export function setVoiceStatus(message) {
   $("#voice-status").textContent = message;
 }
 
+let activeSpeakBtn = null;
+
+function clearActiveSpeakBtn() {
+  if (!activeSpeakBtn) return;
+  activeSpeakBtn.setAttribute("aria-pressed", "false");
+  activeSpeakBtn.setAttribute("aria-label", "Read aloud");
+  activeSpeakBtn.title = "Read aloud";
+  activeSpeakBtn = null;
+}
+
+export function canSpeak() {
+  return "speechSynthesis" in window;
+}
+
+export function toggleSpeak(button, text) {
+  if (!canSpeak() || !text) return;
+  const wasSame = activeSpeakBtn === button;
+  window.speechSynthesis.cancel();
+  clearActiveSpeakBtn();
+  if (wasSame) return;
+
+  const content = String(text).trim().slice(0, 1200);
+  if (!content) return;
+  const words = new SpeechSynthesisUtterance(content);
+  words.lang = /[\u0900-\u097f]/.test(content) ? "hi-IN" : "en-IN";
+  activeSpeakBtn = button;
+  button.setAttribute("aria-pressed", "true");
+  button.setAttribute("aria-label", "Stop reading aloud");
+  button.title = "Stop reading aloud";
+  const done = () => {
+    if (activeSpeakBtn === button) clearActiveSpeakBtn();
+  };
+  words.onend = done;
+  words.onerror = done;
+  window.speechSynthesis.speak(words);
+}
+
 export function speak() {}
 
 export function stopSpeaking() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  clearActiveSpeakBtn();
   activeSession?.cancel();
 }

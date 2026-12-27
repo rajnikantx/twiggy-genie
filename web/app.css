@@ -381,6 +381,16 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .msg.genie { align-self: flex-start; background: var(--bubble); color: var(--foreground); border: 1px solid var(--bubble-border); border-bottom-left-radius: 6px; }
 .msg.genie.error, .msg.genie.refused { background: var(--warn); color: var(--warn-foreground); border-color: transparent; }
 .msg.note { align-self: center; max-width: 100%; padding: 3px 12px; font-size: 12px; color: var(--muted-foreground); background: var(--card); border: 1px solid var(--border); border-radius: 999px; }
+.msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.msg-sender { font-size: 13.5px; font-weight: 700; color: var(--foreground); line-height: 1.2; }
+.msg-speak {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted-foreground); cursor: pointer;
+  transition: background-color var(--fast), color var(--fast);
+}
+.msg-speak:hover { background: var(--muted); color: var(--foreground); }
+.msg-speak[aria-pressed="true"] { background: var(--muted); color: var(--primary); }
 .msg .text { margin: 0; white-space: pre-wrap; }
 .msg-body { display: flex; flex-direction: column; gap: 5px; }
 .reply-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }

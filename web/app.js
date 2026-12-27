@@ -9,7 +9,10 @@ import {
   refreshExplore, prefetchExplore, clearExploreCache,
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
-import { initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus } from "./voice.js";
+import {
+  initVoice, speak, stopSpeaking, isListening, finishVoiceAndSend, setVoiceStatus,
+  canSpeak, toggleSpeak,
+} from "./voice.js";
 import {
   initGroup, startGroup, stopGroup, openGroupTab, prefetchGroup, clearGroupPlacesCache,
 } from "./group.js";
@@ -156,14 +159,59 @@ const messages = $("#messages");
 const toBottom = () => { messages.scrollTop = messages.scrollHeight; };
 const updateWelcome = () => { $("#chat-welcome").hidden = messages.children.length > 0; };
 
-function addMessage(role, text) {
+function speakerIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "15");
+  svg.setAttribute("height", "15");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const poly = document.createElementNS(ns, "polygon");
+  poly.setAttribute("points", "11 5 6 9 2 9 2 15 6 15 11 19 11 5");
+  svg.append(poly);
+  for (const d of ["M15.54 8.46a5 5 0 0 1 0 7.07", "M19.07 4.93a10 10 0 0 1 0 14.14"]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function addMessage(role, text, { pending = false } = {}) {
   const body = el("div", { class: "msg-body" });
   renderReplyBody(body, text);
-  const bubble = el("div", { class: `msg ${role}` }, body);
+  let head = null;
+  let speakBtn = null;
+  if (role === "genie") {
+    speakBtn = el("button", {
+      type: "button",
+      class: "msg-speak",
+      "aria-label": "Read aloud",
+      "aria-pressed": "false",
+      title: "Read aloud",
+      hidden: pending || !canSpeak() || !String(text || "").trim(),
+    }, speakerIcon());
+    head = el("div", { class: "msg-head" },
+      el("span", { class: "msg-sender", text: "Genie" }),
+      speakBtn);
+  }
+  const bubble = el("div", { class: `msg ${role}` }, head, body);
+  if (role === "genie" && speakBtn) {
+    bubble.dataset.speakText = pending ? "" : String(text || "");
+    speakBtn.addEventListener("click", () => {
+      const content = bubble.dataset.speakText || body.textContent || "";
+      toggleSpeak(speakBtn, content);
+    });
+  }
   messages.append(bubble);
   updateWelcome();
   toBottom();
-  return { bubble, body };
+  return { bubble, body, speakBtn };
 }
 
 function note(text) {
@@ -172,7 +220,7 @@ function note(text) {
   toBottom();
 }
 
-function showReply({ bubble, body }, data) {
+function showReply({ bubble, body, speakBtn }, data) {
   conversationId = data.conversation_id;
   sessionStorage.setItem(CONVERSATION_KEY, conversationId);
   let text = data.reply;
@@ -182,6 +230,8 @@ function showReply({ bubble, body }, data) {
   }
   renderReplyBody(body, text);
   body.hidden = !text;
+  bubble.dataset.speakText = String(data.reply || text || "");
+  if (speakBtn) speakBtn.hidden = !canSpeak() || !bubble.dataset.speakText.trim();
   if (data.kind === "refused") bubble.classList.add("refused");   // not about food or orders
   if (data.kind === "preview" && data.preview) bubble.append(previewCard(data.preview, send));
   if (data.kind === "second_yes") bubble.append(answerButtons(send));
@@ -212,7 +262,7 @@ async function send(raw) {
   showIdeas(false);
   for (const button of messages.querySelectorAll(".actions button")) button.disabled = true;
   const mine = addMessage("user", text);
-  const reply = addMessage("genie", "Thinking…");
+  const reply = addMessage("genie", "Thinking…", { pending: true });
   reply.bubble.classList.add("pending");
   try {
     let final = null;

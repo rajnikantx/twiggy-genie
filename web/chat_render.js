@@ -63,7 +63,9 @@ function traceList(bubble) {
   let box = $(".trace", bubble);
   if (!box) {
     box = el("details", { class: "trace" }, el("summary", { text: "Steps" }), el("ol"));
-    bubble.prepend(box);
+    const head = $(".msg-head", bubble);
+    if (head) head.after(box);
+    else bubble.prepend(box);
   }
   return box;
 }
