@@ -135,9 +135,6 @@ $("#mcp-dialog").addEventListener("click", (event) => {
 $("#explore-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#profile-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
 $("#orders-back").addEventListener("click", () => { setPanel("chat"); $("#msg").focus(); });
-for (const card of document.querySelectorAll("[data-craving]")) {
-  card.addEventListener("click", () => send(card.dataset.craving));
-}
 
 // --- chat -----------------------------------------------------------------------
 

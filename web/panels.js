@@ -27,6 +27,21 @@ export function initPanels(callbacks) {
 const KIND = { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" };
 const DIET_LABELS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" };
 const EXPLORE_CUISINES = ["All", "North Indian", "South Indian", "Biryani", "Chinese", "Desserts", "Street Food", "Healthy"];
+const CRAVING_CARDS = {
+  dosa: { title: "Masala Dosa", sub: "Crispy South Indian", img: "/static/img/dosa.jpg", prompt: "Order masala dosa under ₹350" },
+  paneer: { title: "Spicy Paneer", sub: "Rich North Indian", img: "/static/img/paneer.jpg", prompt: "Something spicy with paneer under ₹350" },
+  desserts: { title: "Desserts", sub: "Sweet under ₹200", img: "/static/img/desserts.jpg", prompt: "A dessert under ₹200" },
+  biryani: { title: "Biryani", sub: "Fragrant & hearty", img: "/static/img/biryani.jpg", prompt: "Order biryani under ₹350" },
+  streetfood: { title: "Street Food", sub: "Spicy & crispy", img: "/static/img/streetfood.jpg", prompt: "Order vada pav under ₹250" },
+};
+const CITY_CRAVINGS = {
+  Bengaluru: ["dosa", "paneer", "desserts"],
+  Pune: ["dosa", "paneer", "desserts"],
+  Delhi: ["streetfood", "paneer", "desserts"],
+  Hyderabad: ["biryani", "paneer", "dosa"],
+  Mumbai: ["biryani", "paneer", "dosa"],
+  Chennai: ["biryani", "paneer", "dosa"],
+};
 
 function prefIcon(kind) {
   const ns = "http://www.w3.org/2000/svg";
@@ -372,6 +387,25 @@ export function fillProfile(profile) {
   renderSafeguards(profile);
 }
 
+export function renderCravings(city) {
+  const box = $("#cravings");
+  if (!box) return;
+  const keys = CITY_CRAVINGS[city] || CITY_CRAVINGS.Bengaluru;
+  box.replaceChildren(...keys.map((key) => {
+    const card = CRAVING_CARDS[key];
+    return el("button", {
+      type: "button",
+      class: "craving-card",
+      "data-craving": card.prompt,
+      onclick: () => hooks.send(card.prompt),
+    },
+      el("img", { src: card.img, alt: "", loading: "eager" }),
+      el("span", { class: "craving-label" },
+        el("strong", { text: card.title }),
+        el("span", { text: card.sub })));
+  }));
+}
+
 export function renderSafeguards(profile) {
   const list = $("#safeguards-list");
   if (!list || !profile) return;
@@ -381,6 +415,7 @@ export function renderSafeguards(profile) {
     : "None";
   const budget = profile.budget ? rupees(profile.budget) : "No cap";
   const city = profile.city || "Bengaluru";
+  renderCravings(city);
   list.replaceChildren(
     el("div", { class: "sg-row" },
       el("dt", {}, prefIcon("diet"), "Diet"),

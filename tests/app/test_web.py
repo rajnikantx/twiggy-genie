@@ -61,8 +61,9 @@ def test_every_file_the_page_refers_to_is_served(client):
         "/static/app.css", "/static/app.js", "/static/favicon.svg",
         "/static/dom.js", "/static/chat_render.js", "/static/panels.js",
         "/static/history.js", "/static/voice.js", "/static/group.js",
-        "/static/img/biryani.jpg", "/static/img/paneer.jpg", "/static/img/desserts.jpg",
+        "/static/img/dosa.jpg", "/static/img/paneer.jpg", "/static/img/desserts.jpg",
     }
+    referenced |= {"/static/img/biryani.jpg", "/static/img/streetfood.jpg", "/static/img/empty-cart.png"}
     # Styles and script carry the same version number, so a browser never mixes old and new.
     versions = re.findall(r'/static/app\.(?:css|js)\?v=(\d+)"', html)
     assert len(versions) == 2 and len(set(versions)) == 1
@@ -74,7 +75,7 @@ def test_every_file_the_page_refers_to_is_served(client):
     for path in sorted(referenced):
         response = client.get(path)
         assert response.status_code == 200, path
-        expected = {"css": "text/css", "svg": "image/svg+xml", "jpg": "image/jpeg"}.get(
+        expected = {"css": "text/css", "svg": "image/svg+xml", "jpg": "image/jpeg", "png": "image/png"}.get(
             path.rsplit(".", 1)[1], "javascript")
         assert expected in response.headers["content-type"], path
         # Re-checked on every load, so a deploy never leaves old styles beside a new page.
