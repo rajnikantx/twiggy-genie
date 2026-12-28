@@ -128,6 +128,18 @@ def test_every_meal_has_suggestions_from_open_restaurants_in_the_users_city(clie
         client.delete("/api/cart", headers=headers)
 
 
+def test_suggestions_fall_back_to_open_city_dishes_when_meal_cuisines_are_absent(client):
+    # Hyderabad has no Fast Food, Desserts, or Chinese restaurants, yet late_night still returns picks.
+    headers = token_for(client, diet="nonveg", city="Hyderabad")
+    for meal in MEALS:
+        data = client.get(f"/api/suggestions?meal={meal}&count=3", headers=headers).json()
+        assert data["suggestions"], f"Expected suggestions in Hyderabad for {meal}"
+        for pick in data["suggestions"]:
+            added = client.post("/api/cart/items", headers=headers, json={"dish_id": pick["id"]})
+            assert added.status_code == 200, added.text
+            client.delete("/api/cart", headers=headers)
+
+
 def test_suggestions_respect_diet_and_allergens(client):
     jain = client.get("/api/suggestions?meal=dinner&count=8", headers=token_for(
         client, diet="jain", allergens=["gluten"], city="Pune")).json()["suggestions"]

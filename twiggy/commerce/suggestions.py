@@ -72,7 +72,7 @@ def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = Non
 
     seen: set[str] = set()
 
-    def gather(in_cuisines: tuple[str, ...], how_many: int, why: str, **filters: int) -> list[dict]:
+    def gather(in_cuisines: tuple[str | None, ...], how_many: int, why: str, **filters: int) -> list[dict]:
         found_picks: list[dict] = []
         for with_budget in ((True, False) if budget else (False,)):
             for cuisine in in_cuisines:
@@ -99,6 +99,10 @@ def suggest(catalogue: Catalogue, profile: Mapping[str, Any], *, meal: Any = Non
         weather_cuisines, filters = WEATHER_PICKS[condition]
         picks += gather(weather_cuisines, (wanted + 1) // 2, WEATHER_WHY[condition], **filters)
     picks += gather(cuisines, wanted - len(picks), f"Popular for {LABELS[meal]}")
+    if not picks:
+        # Some cities don't have restaurants in a meal's preferred cuisines (e.g. Hyderabad late night).
+        # Fall back to top-rated open dishes across all cuisines in the user's city.
+        picks += gather((None,), wanted, "Top-rated open near you")
 
     notes = []
     if not picks:
