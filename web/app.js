@@ -14,13 +14,12 @@ import {
   canSpeak, toggleSpeak,
 } from "./voice.js";
 import {
-  initGroup, startGroup, stopGroup, openGroupTab, prefetchGroup, clearGroupPlacesCache,
+  initGroup, openGroupModal, syncGroupPolling, stopGroup, checkJoinLink,
 } from "./group.js";
 
 const IDEAS = ["Something spicy under ₹300", "A dessert under ₹150", "A light lunch", "Track my order"];
 const CONVERSATION_KEY = "twiggy.conversation";
 const IDEA_KEY = "twiggy.idea";
-const GROUP_CODE_KEY = "twiggy.groupCode";
 const SUGGESTIONS_KEY = "twiggy.suggestions";
 
 let conversationId = sessionStorage.getItem(CONVERSATION_KEY);
@@ -73,25 +72,12 @@ function setPanel(panel) {
   if (panel === "explore") refreshExplore();
 }
 
-function setSideTab(tab) {
-  const isCart = tab === "cart";
-  $("#tab-cart").classList.toggle("active", isCart);
-  $("#tab-group").classList.toggle("active", !isCart);
-  $("#tab-cart").setAttribute("aria-selected", String(isCart));
-  $("#tab-group").setAttribute("aria-selected", String(!isCart));
-  $("#cart-pane").hidden = !isCart;
-  $("#group-pane").hidden = isCart;
-}
-
 $(".brand").addEventListener("click", (event) => {
   if (document.body.dataset.view === "app") {
     event.preventDefault();
     newChat();
   }
 });
-$("#tab-cart").addEventListener("click", () => setSideTab("cart"));
-$("#tab-group").addEventListener("pointerenter", () => prefetchGroup());
-$("#tab-group").addEventListener("click", () => { setSideTab("group"); openGroupTab(); });
 $("#nav-explore").addEventListener("pointerenter", () => prefetchExplore());
 $("#nav-explore").addEventListener("click", () => setPanel("explore"));
 $("#nav-profile").addEventListener("click", () => setPanel("profile"));
@@ -506,12 +492,10 @@ const OAUTH_ERRORS = {
   account_conflict: "That email is already linked to a different Google account.",
 };
 
-// Capture a shared group-order link (?group=KP7M3X) and any OAuth error (?auth_error=...).
+// Capture any OAuth error (?auth_error=...). Shared group links (#join=<secret>) are handled by checkJoinLink().
 const startupParams = new URLSearchParams(location.search);
-const inviteCode = (startupParams.get("group") || "").trim().toUpperCase();
 const oauthError = (startupParams.get("auth_error") || "").trim();
-if (/^[A-Z0-9]{4,12}$/.test(inviteCode)) sessionStorage.setItem(GROUP_CODE_KEY, inviteCode);
-if (inviteCode || oauthError) history.replaceState(null, "", location.pathname);
+if (oauthError) history.replaceState(null, "", location.pathname + location.hash);
 
 async function loadAuthProviders() {
   try {
@@ -544,17 +528,13 @@ async function enter(account) {
   $("#profile-avatar").textContent = (label.trim()[0] || "T").toUpperCase();
   setView("app");
   setPanel("chat");
-  setSideTab("cart");
   fillProfile(account.profile);
-  const pendingGroup = sessionStorage.getItem(GROUP_CODE_KEY) || "";
-  sessionStorage.removeItem(GROUP_CODE_KEY);
   const tasks = [
     restoreConversation(userName),
     refreshHistory(),
     refreshCart(),
     resumeOrder(),
   ];
-  if (pendingGroup) tasks.push(startGroup(pendingGroup));
   const [, historyResult] = await Promise.allSettled(tasks);
   $("#msg").focus();
   const idea = sessionStorage.getItem(IDEA_KEY);   // picked on the landing page
@@ -562,14 +542,12 @@ async function enter(account) {
   if (idea) send(idea);
 
   // Quietly warm Explore nearby, Past orders, and the latest chat ONE AT A TIME
-  // so background prefetches never saturate DB_POOL_MAX=5 or block real clicks.
+  // so background prefetches never saturate DB_POOL_MAX or block real clicks.
   const chats = historyResult.status === "fulfilled" && Array.isArray(historyResult.value)
     ? historyResult.value : [];
   setTimeout(async () => {
     if (!userId) return;
     await prefetchExplore();
-    if (!userId) return;
-    await prefetchGroup();
     if (!userId) return;
     await prefetchOrders();
     const nextChat = chats.find((c) => c.conversation_id !== conversationId);
@@ -634,21 +612,22 @@ $("#logout").addEventListener("click", async () => {
 initPanels({
   send,
   note,
-  onTrack: () => { setPanel("chat"); setSideTab("cart"); },
+  onTrack: () => { setPanel("chat"); },
   onProfileSaved: () => {
     clearSuggestionsCache();
     clearExploreCache();
-    clearGroupPlacesCache();
     if (!$("#chips").hidden) loadSuggestions();
   },
+  onGroupClick: (cart) => openGroupModal(cart),
+  onCartUpdated: (cart) => syncGroupPolling(Boolean(cart?.group_active)),
 });
 initHistory({ open: openChat, prefetch: prefetchChat, removed: () => { chatCache.clear(); newChat(); } });
 initVoice({ onText: (text) => { const box = $("#msg"); box.value = ""; box.rows = 1; send(text); } });
 initGroup({
-  note,
-  placed: (order) => { clearSuggestionsCache(); setPanel("chat"); setSideTab("cart"); trackOrder(order); },
-  onJoin: () => { setPanel("chat"); setSideTab("group"); },
+  onCartChanged: () => { if (userId) refreshCart(); },
+  onPollCart: () => { if (userId) refreshCart(); },
 });
+window.addEventListener("hashchange", () => { checkJoinLink(); });
 initProfileForm();
 initExplore();
 setMode("login");
@@ -661,9 +640,8 @@ try {
     const problem = $("#auth-error");
     problem.textContent = OAUTH_ERRORS[oauthError] || "Google sign-in failed. Please try again.";
     problem.hidden = false;
-  } else if (sessionStorage.getItem(GROUP_CODE_KEY)) {
-    showAuth("signup");
   } else {
     showLanding();
   }
 }
+checkJoinLink();

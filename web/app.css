@@ -644,22 +644,84 @@ input[aria-invalid="true"] { border-color: var(--error); }
 .order-row-state { color: var(--muted-foreground); font-size: 12.5px; }
 .order-row-actions { width: 100%; display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 
-/* --- right sidebar: Cart / Group order tabs --- */
+/* --- right sidebar: unified Cart card + Preferences card --- */
 .side {
   display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto;
   padding: 12px; font-size: 13px;
   background: var(--panel); border-left: 1px solid var(--divider);
 }
-.side-tabs {
-  display: flex; gap: 3px; padding: 3px; background: var(--tab-track); border: 1px solid var(--border); border-radius: 11px; flex: none;
+.cart-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px;
+  background: var(--card); border: 1px solid var(--border);
 }
-.side-tab {
-  flex: 1; min-height: 36px; border: 0; border-radius: 8px; padding: 0 10px;
-  background: transparent; color: var(--foreground); font: inherit; font-size: 13px; font-weight: 700;
-  white-space: nowrap; cursor: pointer; transition: background-color var(--fast), color var(--fast);
+.cart-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border);
 }
-.side-tab.active { background: var(--primary); color: var(--primary-foreground); }
-.side-body { display: flex; flex-direction: column; gap: 14px; }
+.cart-head-left { display: inline-flex; align-items: center; gap: 7px; }
+.cart-head-ico { color: var(--primary); flex: none; display: block; }
+.cart-head h2 { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--foreground); }
+.cart-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
+  background: var(--muted); color: var(--primary); font-size: 12px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.cart-rest-head { margin-bottom: 6px; }
+.cart-rest-head .from { margin: 0 0 2px; font-size: 13.5px; }
+.group-trigger {
+  width: 100%; margin-top: 8px; padding: 8px 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  cursor: pointer; transition: background-color var(--fast);
+}
+.group-trigger:hover { background: var(--muted); }
+.group-live-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none;
+  animation: voice-blink 1.4s ease-in-out infinite;
+}
+
+/* --- Group order & Join modals + Toast --- */
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.modal-head h2 { margin: 0; }
+.modal-x {
+  width: 32px; height: 32px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--muted-foreground); font-size: 20px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.modal-x:hover { background: var(--muted); color: var(--foreground); }
+.group-modal-card { max-width: 440px; width: min(440px, 92vw); }
+.group-modal-stack { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.group-link-input { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+.join-modal-card { max-width: 500px; width: min(500px, 94vw); max-height: 84vh; display: flex; flex-direction: column; }
+#join-modal-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.join-sub { margin: 0; font-size: 13px; font-weight: 600; color: var(--foreground); }
+.join-search { margin: 0; }
+.join-list {
+  display: flex; flex-direction: column; overflow-y: auto; max-height: 46vh;
+  border-top: 1px solid var(--border);
+}
+.join-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 2px; border-bottom: 1px solid var(--border);
+}
+.join-row:last-child { border-bottom: 0; }
+.join-row-main { min-width: 0; flex: 1; }
+.join-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; }
+.join-row-price { font-weight: 600; color: var(--foreground); }
+.join-allergens { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; }
+.join-add-btn {
+  flex: none; min-height: 34px; padding: 0 14px; border-radius: 999px;
+  background: var(--muted); color: var(--primary); border: 1px solid var(--border);
+  font-size: 12.5px; font-weight: 700;
+}
+.join-add-btn:hover:not(:disabled) { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.join-empty { margin: 16px 0; text-align: center; font-size: 13px; color: var(--muted-foreground); }
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+  padding: 10px 18px; border-radius: 999px; background: var(--foreground); color: var(--card);
+  font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lift); max-width: 90vw; text-align: center;
+}
 
 /* --- cart --- */
 .empty { text-align: center; color: var(--muted-foreground); padding: 14px 10px; }

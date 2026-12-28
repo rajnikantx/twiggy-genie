@@ -7,14 +7,14 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=46">
+  <link rel="stylesheet" href="/static/app.css?v=47">
   <link rel="modulepreload" href="/static/dom.js">
   <link rel="modulepreload" href="/static/chat_render.js">
   <link rel="modulepreload" href="/static/panels.js">
   <link rel="modulepreload" href="/static/history.js">
   <link rel="modulepreload" href="/static/voice.js">
   <link rel="modulepreload" href="/static/group.js">
-  <script type="module" src="/static/app.js?v=46"></script>
+  <script type="module" src="/static/app.js?v=47"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -461,34 +461,37 @@
       <div id="orders-list" class="orders-list"></div>
     </section>
 
-    <aside id="side-pane" class="side" aria-label="Cart and group order">
-      <div class="side-tabs" role="tablist" aria-label="Order panel">
-        <button type="button" id="tab-cart" class="side-tab active" role="tab" aria-selected="true" aria-controls="cart-pane">Cart (0)</button>
-        <button type="button" id="tab-group" class="side-tab" role="tab" aria-selected="false" aria-controls="group-pane">Group order</button>
-      </div>
-
-      <section id="cart-pane" class="side-body" role="tabpanel" aria-labelledby="tab-cart">
+    <aside id="side-pane" class="side" aria-label="Your cart and preferences">
+      <section id="cart-pane" class="cart-card" aria-labelledby="cart-heading">
+        <div class="cart-head">
+          <div class="cart-head-left">
+            <svg class="cart-head-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 7h12l1 13H5L6 7z"></path>
+              <path d="M9 7V5a3 3 0 0 1 6 0v2"></path>
+            </svg>
+            <h2 id="cart-heading">Your cart</h2>
+            <span id="cart-count" class="cart-badge">0</span>
+          </div>
+          <button type="button" id="cart-clear" class="link-btn" hidden>Clear</button>
+        </div>
         <div id="cart"></div>
         <section class="order-box" id="order-card" aria-labelledby="order-title" hidden>
           <h3 id="order-title">Order tracking</h3>
           <div id="order"></div>
         </section>
-        <section class="safeguards-card" aria-labelledby="safeguards-title">
-          <div class="safeguards-head">
-            <h3 id="safeguards-title">Your preferences</h3>
-            <button type="button" id="safeguards-edit" class="link-btn">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
-              </svg>
-              <span>Edit</span>
-            </button>
-          </div>
-          <dl id="safeguards-list" class="safeguards-list"></dl>
-        </section>
       </section>
 
-      <section id="group-pane" class="side-body" role="tabpanel" aria-labelledby="tab-group" hidden>
-        <div id="group"></div>
+      <section class="safeguards-card" aria-labelledby="safeguards-title">
+        <div class="safeguards-head">
+          <h3 id="safeguards-title">Your preferences</h3>
+          <button type="button" id="safeguards-edit" class="link-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
+            </svg>
+            <span>Edit</span>
+          </button>
+        </div>
+        <dl id="safeguards-list" class="safeguards-list"></dl>
       </section>
     </aside>
   </main>
@@ -524,5 +527,27 @@
       </div>
     </div>
   </dialog>
+
+  <dialog id="group-modal" class="modal" aria-labelledby="group-modal-title">
+    <div class="modal-card group-modal-card">
+      <div class="modal-head">
+        <h2 id="group-modal-title">Group order</h2>
+        <button type="button" id="group-modal-close" class="modal-x" aria-label="Close">×</button>
+      </div>
+      <div id="group-modal-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="join-modal" class="modal" aria-labelledby="join-modal-title">
+    <div class="modal-card join-modal-card">
+      <div class="modal-head">
+        <h2 id="join-modal-title">Join a group order</h2>
+        <button type="button" id="join-modal-close" class="modal-x" aria-label="Close">×</button>
+      </div>
+      <div id="join-modal-body"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

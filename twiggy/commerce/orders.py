@@ -153,6 +153,7 @@ def place_order(conn: psycopg.Connection, catalogue: Catalogue, user_id: int,
             "values (%s, %s, %s, %s, %s)",
             [(order_id, line["dish"]["id"], line["dish"]["name"], line["quantity"],
               line["unit_price"]) for line in cart.lines])
+    conn.execute("delete from cart_invites where cart_id = %s", (cart.cart_id,))
     conn.execute("update carts set status = 'ORDERED', updated_at = %s where id = %s",
                  (now, cart.cart_id))
     return {**_load_order(conn, user_id, order_id, now, speed),

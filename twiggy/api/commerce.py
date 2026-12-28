@@ -10,11 +10,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
-from twiggy.commerce import accounts, carts, groups, orders
+from twiggy.commerce import accounts, cart_invites, carts, groups, orders
 from twiggy.commerce.catalogue import get_menu, search_restaurants
 from twiggy.core.errors import ApiError
 from twiggy.commerce.suggestions import suggest
-from twiggy.api.deps import Caller, current_user, json_object
+from twiggy.api.deps import Caller, current_user, json_object, optional_user
 
 router = APIRouter()
 
@@ -228,6 +228,51 @@ def empty_cart(request: Request, caller: Caller = Depends(current_user)) -> dict
     state = request.app.state
     with state.db.connection() as conn:
         return carts.clear_cart(conn, state.catalogue, caller.id)
+
+
+# --- shareable cart invites (unified group order) ----------------------------
+
+@router.post("/api/cart/invite", status_code=201)
+def create_cart_invite(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """Create or rotate a 30-minute invite link for the caller's active cart."""
+    state = request.app.state
+    state.limiter.check(f"cart-invite:{caller.id}", limit=30, window_seconds=600)
+    with state.db.connection() as conn:
+        return cart_invites.create_invite(conn, state.catalogue, caller.id)
+
+
+@router.delete("/api/cart/invite")
+def revoke_cart_invite(request: Request, caller: Caller = Depends(current_user)) -> dict:
+    """Stop sharing the caller's cart; keeps all items in the cart."""
+    with request.app.state.db.connection() as conn:
+        return cart_invites.revoke_invite(conn, caller.id)
+
+
+@router.post("/api/cart/invite/read")
+def read_cart_invite(request: Request, body: dict = Depends(json_object),
+                     caller: Caller | None = Depends(optional_user)) -> dict:
+    """Look up a shared cart invite by secret (works without signing in)."""
+    state = request.app.state
+    client_key = f"user:{caller.id}" if caller else f"ip:{request.client.host if request.client else 'unknown'}"
+    state.limiter.check(f"cart-invite-read:{client_key}", limit=60, window_seconds=600)
+    with state.db.connection() as conn:
+        return cart_invites.read_invite(
+            conn, state.catalogue, body.get("secret"),
+            guest_user_id=caller.id if caller else None)
+
+
+@router.post("/api/cart/invite/add")
+def add_via_cart_invite(request: Request, body: dict = Depends(json_object),
+                        caller: Caller | None = Depends(optional_user)) -> dict:
+    """Add an eligible dish directly into the host's shared cart (no login needed)."""
+    state = request.app.state
+    client_key = f"user:{caller.id}" if caller else f"ip:{request.client.host if request.client else 'unknown'}"
+    state.limiter.check(f"cart-invite-add:{client_key}", limit=40, window_seconds=600)
+    with state.db.connection() as conn:
+        return cart_invites.add_via_invite(
+            conn, state.catalogue, body.get("secret"),
+            _first(body, "dish_id", "dishId", "item_id"),
+            guest_user_id=caller.id if caller else None)
 
 
 # --- orders ------------------------------------------------------------------

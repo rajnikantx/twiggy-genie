@@ -1,8 +1,17 @@
 // The side panels: live cart, order tracking, past orders and the profile form.
 import { $, el, api, rupees, confirmDialog } from "./dom.js";
 
-let hooks = { send() {}, note() {}, onTrack() {}, onProfileSaved() {} };
-export function initPanels(callbacks) { hooks = callbacks; }
+let hooks = { send() {}, note() {}, onTrack() {}, onProfileSaved() {}, onGroupClick() {}, onCartUpdated() {} };
+export function initPanels(callbacks) {
+  hooks = callbacks;
+  $("#cart-clear")?.addEventListener("click", async () => {
+    try {
+      renderCart(await api("/api/cart", { method: "DELETE" }));
+    } catch (error) {
+      hooks.note(error.message);
+    }
+  });
+}
 
 // --- cart ---------------------------------------------------------------------
 
@@ -65,8 +74,12 @@ async function changeQuantity(item, quantity) {
 export function renderCart(cart) {
   const box = $("#cart");
   const count = cart.is_empty ? 0 : cart.items.reduce((sum, item) => sum + item.quantity, 0);
-  const cartTab = $("#tab-cart");
-  if (cartTab) cartTab.textContent = `Cart (${count})`;
+  const badge = $("#cart-count");
+  if (badge) badge.textContent = String(count);
+  const clearBtn = $("#cart-clear");
+  if (clearBtn) clearBtn.hidden = cart.is_empty;
+  if (hooks.onCartUpdated) hooks.onCartUpdated(cart);
+
   if (cart.is_empty) {
     box.replaceChildren(el("div", { class: "empty" },
       el("img", {
@@ -91,15 +104,29 @@ export function renderCart(cart) {
       el("button", { type: "button", "aria-label": `Add one ${item.name}`, text: "+",
         onclick: () => changeQuantity(item, item.quantity + 1) })),
     el("span", { class: "line-total", text: rupees(item.line_total) }))));
-  box.replaceChildren(
-    el("p", { class: "from" }, "From ", el("strong", { text: cart.restaurant.name })),
+  const subMeta = [
+    cart.eta_minutes ? `${cart.eta_minutes} min` : "",
+    cart.restaurant.city || "",
+  ].filter(Boolean).join(" · ");
+  const groupBtn = el("button", {
+    type: "button",
+    class: cart.group_active ? "group-trigger active" : "group-trigger",
+    onclick: () => hooks.onGroupClick && hooks.onGroupClick(cart),
+  },
+    cart.group_active ? el("span", { class: "group-live-dot", "aria-hidden": "true" }) : null,
+    cart.group_active ? "Manage group order" : "Invite friends to add dishes");
+  box.replaceChildren(...[
+    el("div", { class: "cart-rest-head" },
+      el("p", { class: "from" }, el("strong", { text: cart.restaurant.name })),
+      subMeta ? el("p", { class: "facts", text: subMeta }) : null),
     lines,
     el("ul", { class: "rows" },
       el("li", { class: "total" }, el("span", { text: "Total" }), el("span", { text: rupees(cart.total) }))),
-    el("p", { class: "facts", text: `Arrives in about ${cart.eta_minutes} minutes` }),
     ...(cart.warnings || []).map((warning) => el("p", { class: "notice", text: warning })),
-    el("button", { type: "button", class: "btn primary wide", text: "Review order",
-      disabled: !cart.can_order, onclick: () => hooks.send("place the order") }));
+    el("button", { type: "button", class: "btn primary wide pill-btn", text: "Review order",
+      disabled: !cart.can_order, onclick: () => hooks.send("place the order") }),
+    groupBtn,
+  ].filter(Boolean));
 }
 
 // --- order tracking -----------------------------------------------------------

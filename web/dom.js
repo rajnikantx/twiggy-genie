@@ -20,6 +20,19 @@ export function el(tag, props = {}, ...children) {
 
 export const rupees = (amount) => "₹" + Number(amount).toLocaleString("en-IN");
 
+let toastTimer = null;
+export function showToast(message, durationMs = 3600) {
+  const box = $("#toast");
+  if (!box || !message) return;
+  clearTimeout(toastTimer);
+  box.textContent = message;
+  box.hidden = false;
+  toastTimer = setTimeout(() => {
+    box.hidden = true;
+    toastTimer = null;
+  }, durationMs);
+}
+
 // In-page confirmation modal (replaces native browser window.confirm).
 export function confirmDialog({ title = "Confirm", message = "", confirmText = "Confirm", cancelText = "Cancel" } = {}) {
   const dialog = $("#confirm-dialog");

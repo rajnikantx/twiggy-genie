@@ -205,9 +205,9 @@ def test_the_session_cookie_from_sign_up_drives_the_api_the_page_uses(new_client
 def test_group_shared_link_and_token_streaming_are_wired_in_page_scripts():
     app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
     group_js = (WEB_DIR / "group.js").read_text(encoding="utf-8")
-    assert 'get("group")' in app_js and "GROUP_CODE_KEY" in app_js
+    assert "checkJoinLink" in app_js and "openGroupModal" in app_js
     assert 'name === "token"' in app_js and "Your usual:" in app_js
-    assert "/?group=" in group_js and "Copy invite link" in group_js
+    assert "/#join=" in group_js and "Copy link" in group_js and "/api/cart/invite/add" in group_js
 
 
 def test_after_signin_views_tabs_and_dom_ids_are_wired():
@@ -218,7 +218,8 @@ def test_after_signin_views_tabs_and_dom_ids_are_wired():
     referenced_ids = set(re.findall(r'\$\("#([a-zA-Z0-9_-]+)"\)', js))
     assert not (referenced_ids - static_ids - dynamic_ids), referenced_ids - static_ids - dynamic_ids
     for required in ("chat-view", "profile-view", "orders-view", "explore-view", "side-pane",
-                     "tab-cart", "tab-group", "nav-explore", "nav-orders", "nav-profile",
+                     "cart-count", "cart-clear", "group-modal", "join-modal", "toast",
+                     "nav-explore", "nav-orders", "nav-profile",
                      "explore-back", "explore-list", "profile-back", "orders-back", "orders-list",
                      "safeguards-edit", "safeguards-list", "logout",
                      "voice-wave", "voice-timer", "voice-cancel"):

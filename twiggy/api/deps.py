@@ -119,6 +119,24 @@ def current_user(request: Request) -> Caller:
                   is_eval=row["is_eval"], token_id=row["token_id"], profile=profile)
 
 
+def optional_user(request: Request) -> Caller | None:
+    """Return the signed-in Caller if present, or None for unauthenticated guests."""
+    try:
+        token, from_cookie = _read_token(request)
+    except ApiError:
+        return None
+    state = request.app.state
+    with state.db.connection() as conn:
+        row = accounts.resolve_token(conn, token)
+    if row is None:
+        return None
+    if from_cookie and request.method not in _SAFE_METHODS:
+        _check_same_site(request, state.settings)
+    profile = {field: row[field] for field in accounts.PROFILE_FIELDS}
+    return Caller(id=row["id"], email=row["email"], name=row["name"],
+                  is_eval=row["is_eval"], token_id=row["token_id"], profile=profile)
+
+
 def client_ip(request: Request) -> str:
     """The caller's address, used only as a rate-limit key.
 
