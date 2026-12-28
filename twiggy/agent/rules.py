@@ -150,9 +150,12 @@ _PRICE_OVERRIDE = re.compile(
     r"\b(?:actually|instead|now|raise|increase|bump|make (?:it|the budget)|change budget|"
     r"new budget|forget the budget|no budget|ab|koi budget nahi)\b")
 _ADD_MORE = re.compile(
-    r"\b(?:make it (?:\d+|two|three|four|five|six|double|do|teen)|double it|"
+    r"\b(?:(?:make|do|set)\s+(?:it|that|this)(?:\s+to)?\s*(?:\d+|one|two|three|four|five|six|double|do|teen|char|paanch)|"
+    r"(?:change|update|increase)\s+(?:the\s+)?(?:quantity|qty|count|it|that)\s+(?:to\s+)?\d+|"
+    r"(?:\d+|do|teen|char|paanch)\s+kar\s*do|"
+    r"double it|"
     r"add (?:one more|another|a |an |\d+|two|three|more)|one more|ek aur|aur ek|also add)\b"
-    r"|एक और|दो कर दो")
+    r"|एक और|दो कर दो|\d+\s*कर\s*दो")
 
 
 def relaxes_price_limit(text: str, newly_extracted: Constraints) -> bool:
@@ -237,7 +240,8 @@ _FOOD_WORDS = _DISH_NOUNS | {
 # An edit always needs something to edit. "Another / one more / the usual" needs
 # a cart or a past order too, unless the message names the dish ("one more dosa").
 _EDIT = re.compile(
-    r"\b(make it|make that|instead|swap|replace|remove|change (?:it|that|the|quantity)|"
+    r"\b(make it|make that|do it|do that|set (?:it|that|quantity)|instead|swap|replace|remove|"
+    r"change (?:it|that|the|quantity)|(?:\d+|ek|do|teen|char|paanch)\s+kar\s*do|"
     r"less spicy|more spicy|that one|this one)\b")
 _AGAIN = re.compile(r"\b(another|one more|same again|again|the usual|my usual|usual)\b")
 # Words that make a request an open-ended "pick for me".
@@ -312,7 +316,9 @@ def clarifying_question(text: str, *, cart_is_empty: bool, has_past_orders: bool
 _OFFER = re.compile(r"\b(i can add|i could add|want me to add|shall i add|should i add|"
                     r"would you like me to add|if you want|if you'd like|if you would like|"
                     r"let me know if)\b")
-_QUESTION = re.compile(r"^\s*(what|which|who|where|when|why|how|is|are|do|does|did|tell)\b")
+_QUESTION = re.compile(
+    r"^\s*(?:what|which|who|where|when|why|how|is|are|does|did|tell|"
+    r"do\s+(?:you|they|we|i|any|all|these|those|the|restaurants?))\b")
 _POLITE_ORDER = re.compile(
     r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?"
     r"(?:order|add|get|bring|place|swap|change|replace|remove|clear|empty|make|update|increase|decrease|double|cancel)\b")
