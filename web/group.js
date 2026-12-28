@@ -5,6 +5,7 @@
 import { $, el, api, rupees, showToast } from "./dom.js";
 
 const POLL_MS = 4000;
+const FRIEND_NAME_KEY = "twiggy.friendName";
 const KIND = { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" };
 const HELPER_COPY = "Anyone with this link can add dishes from the same restaurant for 30 minutes. "
   + "Your limits still apply. Only you can place the order.";
@@ -194,6 +195,21 @@ function renderJoinModal(secret, data) {
   const allItems = data.items || [];
   const listBox = el("div", { class: "join-list" });
   const errBox = el("p", { class: "form-error", role: "alert", hidden: true });
+  const savedName = (localStorage.getItem(FRIEND_NAME_KEY) || $("#who")?.textContent || "").trim();
+  const nameInput = el("input", {
+    id: "join-friend-name",
+    type: "text",
+    maxlength: "40",
+    autocomplete: "name",
+    placeholder: "Your name (e.g. Aarav)",
+    value: savedName,
+    oninput: () => {
+      try { localStorage.setItem(FRIEND_NAME_KEY, nameInput.value.trim()); } catch { /* quota */ }
+    },
+  });
+  const nameField = el("div", { class: "join-name-row" },
+    el("label", { for: "join-friend-name", class: "mcp-label", text: "Your name (shown in host's chat)" }),
+    nameInput);
 
   const renderRows = (query = "") => {
     const q = query.trim().toLowerCase();
@@ -213,6 +229,10 @@ function renderJoinModal(secret, data) {
       const allergens = (item.allergens || []).length
         ? item.allergens.map((a) => a.replaceAll("_", " ")).join(", ")
         : "No listed allergens";
+      const qtySelect = el("select", {
+        class: "join-qty",
+        "aria-label": `Quantity for ${item.name}`,
+      }, [1, 2, 3, 4, 5].map((n) => el("option", { value: String(n), text: `×${n}` })));
       const addBtn = el("button", {
         type: "button",
         class: "btn join-add-btn",
@@ -221,13 +241,15 @@ function renderJoinModal(secret, data) {
           errBox.hidden = true;
           addBtn.disabled = true;
           addBtn.textContent = "Adding…";
+          const friendName = nameInput.value.trim();
+          const quantity = Number(qtySelect.value) || 1;
           try {
             const added = await api("/api/cart/invite/add", {
               method: "POST",
-              body: { secret, dish_id: item.dish_id },
+              body: { secret, dish_id: item.dish_id, quantity, name: friendName || undefined },
             });
             modal.close();
-            showToast(`Added ${added.dish_name} to the shared cart`);
+            showToast(`Added ${added.quantity} × ${added.dish_name} to the shared cart`);
             hooks.onCartChanged();
           } catch (error) {
             addBtn.disabled = false;
@@ -244,7 +266,7 @@ function renderJoinModal(secret, data) {
             el("strong", { text: item.name }),
             el("span", { class: "join-row-price", text: `· ${rupees(item.price)}` })),
           el("div", { class: "join-allergens", text: allergens })),
-        addBtn);
+        el("div", { class: "join-row-actions" }, qtySelect, addBtn));
     }));
   };
 
@@ -262,6 +284,7 @@ function renderJoinModal(secret, data) {
   body.replaceChildren(...[
     el("p", { class: "join-sub", text: subParts.join(" · ") }),
     el("p", { class: "modal-msg", text: "Choose a dish to add to your friend’s cart. Only the host can review and place the order." }),
+    nameField,
     searchInput,
     errBox,
     listBox,

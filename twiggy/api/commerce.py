@@ -272,7 +272,10 @@ def add_via_cart_invite(request: Request, body: dict = Depends(json_object),
         return cart_invites.add_via_invite(
             conn, state.catalogue, body.get("secret"),
             _first(body, "dish_id", "dishId", "item_id"),
-            guest_user_id=caller.id if caller else None)
+            quantity=_first(body, "quantity", "qty"),
+            friend_name=_first(body, "name", "friend_name", "friendName"),
+            guest_user_id=caller.id if caller else None,
+            guest_user_name=caller.name if caller else None)
 
 
 # --- orders ------------------------------------------------------------------

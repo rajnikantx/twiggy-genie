@@ -58,6 +58,7 @@ class CartState:
     blocks: list[Block]          # every reason some line cannot be ordered
     ack_reasons: list[Block]     # why the order needs a second, explicit yes
     group_active: bool = False   # true while an unexpired share link exists for this cart
+    group_events: tuple[dict, ...] = ()   # recent friend additions via share link
 
     @property
     def is_empty(self) -> bool:
@@ -114,6 +115,7 @@ class CartState:
             "acknowledgement_reasons": [reason.to_dict() for reason in self.ack_reasons],
             "warnings": warnings,
             "group_active": self.group_active,
+            "group_events": list(self.group_events),
         }
 
 
@@ -144,12 +146,22 @@ def load_cart(conn: psycopg.Connection, catalogue: Catalogue, user_id: int, *,
     total = sum(line["quantity"] * line["unit_price"] for line in lines)
     eta = None
     group_active = False
+    group_events: tuple[dict, ...] = ()
     if lines:
         travel = geo.travel_minutes(geo.distance_km(profile, restaurant))
         eta = max(line["dish"]["prep_minutes"] for line in lines) + travel
         group_active = conn.execute(
             "select 1 from cart_invites where cart_id = %s and expires_at > now()",
             (cart["id"],)).fetchone() is not None
+        event_rows = conn.execute(
+            "select id, actor_name, dish_id, dish_name, quantity, created_at "
+            "from cart_invite_events where cart_id = %s order by id desc limit 20",
+            (cart["id"],)).fetchall()
+        group_events = tuple(
+            {"id": e["id"], "actor_name": e["actor_name"], "dish_id": e["dish_id"],
+             "dish_name": e["dish_name"], "quantity": e["quantity"],
+             "created_at": e["created_at"].isoformat()}
+            for e in reversed(event_rows))
     return CartState(
         cart_id=cart["id"] if cart else None, version=cart["version"] if cart else 0,
         restaurant=restaurant, lines=lines, profile=profile, total=total, eta_minutes=eta,
@@ -157,6 +169,7 @@ def load_cart(conn: psycopg.Connection, catalogue: Catalogue, user_id: int, *,
         blocks=blocks,
         ack_reasons=guardrails.acknowledgement_reasons(total, profile) if lines else [],
         group_active=group_active,
+        group_events=group_events,
     )
 
 
@@ -211,6 +224,7 @@ def add_to_cart(conn: psycopg.Connection, catalogue: Catalogue, user_id: int, di
                 details={"cart_restaurant_id": other["id"], "cart_restaurant_name": other["name"]})
         conn.execute("delete from cart_items where cart_id = %s", (cart["id"],))
         conn.execute("delete from cart_invites where cart_id = %s", (cart["id"],))
+        conn.execute("delete from cart_invite_events where cart_id = %s", (cart["id"],))
         rows = []
 
     already = next((row["quantity"] for row in rows if row["dish_id"] == dish["id"]), 0)
@@ -246,6 +260,7 @@ def update_cart_item(conn: psycopg.Connection, catalogue: Catalogue, user_id: in
                      (cart["id"], dish["id"]))
         if len(rows) <= 1:
             conn.execute("delete from cart_invites where cart_id = %s", (cart["id"],))
+            conn.execute("delete from cart_invite_events where cart_id = %s", (cart["id"],))
         _changed(conn, cart["id"], cart["restaurant_id"] if len(rows) > 1 else None)
         return _result(conn, catalogue, user_id, f"Removed {dish['name']}.")
 
@@ -269,5 +284,6 @@ def clear_cart(conn: psycopg.Connection, catalogue: Catalogue, user_id: int) -> 
     cart = _lock_open_cart(conn, user_id)
     conn.execute("delete from cart_items where cart_id = %s", (cart["id"],))
     conn.execute("delete from cart_invites where cart_id = %s", (cart["id"],))
+    conn.execute("delete from cart_invite_events where cart_id = %s", (cart["id"],))
     _changed(conn, cart["id"], None)
     return _result(conn, catalogue, user_id, "The cart is now empty.")

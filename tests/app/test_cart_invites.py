@@ -45,16 +45,22 @@ def test_host_shares_cart_and_unauthenticated_friend_adds_directly_into_host_car
     # Every returned dish must be veg and peanut-free (host's limits still apply).
     assert all(item["veg_type"] == "veg" and "peanut" not in item["allergens"] for item in payload["items"])
 
-    # Unauthenticated friend adds a dish directly into host's cart.
-    pick = payload["items"][0]
-    friend_add = client.post("/api/cart/invite/add", json={"secret": secret, "dish_id": pick["dish_id"]})
+    # Unauthenticated friend adds a dish (with name & quantity) directly into host's cart.
+    pick = next(item for item in payload["items"] if item["price"] * 2 <= payload["remaining_budget"])
+    friend_add = client.post("/api/cart/invite/add", json={
+        "secret": secret, "dish_id": pick["dish_id"], "quantity": 2, "name": "Aarav"})
     assert friend_add.status_code == 200
-    assert friend_add.json()["added"] is True
+    body = friend_add.json()
+    assert body["added"] is True and body["actor_name"] == "Aarav" and body["quantity"] == 2
 
-    # Host's cart immediately reflects the friend's added dish!
+    # Host's cart immediately reflects the friend's added dish AND records the group event!
     updated = client.get("/api/cart", headers=host).json()
-    assert updated["item_count"] == initial_count + 1
+    assert updated["item_count"] == initial_count + 2
     assert any(item["dish_id"] == pick["dish_id"] for item in updated["items"])
+    assert any(
+        ev["actor_name"] == "Aarav" and ev["dish_name"] == pick["name"] and ev["quantity"] == 2
+        for ev in updated["group_events"]
+    )
 
     # Guardrail: friend cannot add a non-veg dish (D0002 at R001) to a veg host's cart.
     blocked = client.post("/api/cart/invite/add", json={"secret": secret, "dish_id": "D0002"})
@@ -74,7 +80,7 @@ def test_host_shares_cart_and_unauthenticated_friend_adds_directly_into_host_car
     assert revoked.status_code == 200 and revoked.json()["group_active"] is False
     after_revoke = client.get("/api/cart", headers=host).json()
     assert after_revoke["group_active"] is False
-    assert after_revoke["item_count"] == initial_count + 1
+    assert after_revoke["item_count"] == initial_count + 2
     assert client.post("/api/cart/invite/read", json={"secret": new_secret}).status_code == 404
 
 

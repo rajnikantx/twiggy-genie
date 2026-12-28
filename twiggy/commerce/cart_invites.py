@@ -178,14 +178,25 @@ def read_invite(conn: psycopg.Connection, catalogue: Catalogue, secret: Any, *,
     }
 
 
+def _clean_friend_name(value: Any, fallback: str = "A friend") -> str:
+    if isinstance(value, str):
+        cleaned = " ".join(value.strip().split())[:40]
+        if cleaned:
+            return cleaned
+    return fallback
+
+
 def add_via_invite(conn: psycopg.Connection, catalogue: Catalogue, secret: Any, dish_id: Any, *,
-                   guest_user_id: int | None = None, now: datetime | None = None) -> dict:
-    """Add 1 unit of an eligible dish directly into the host's shared cart."""
+                   quantity: Any = 1, friend_name: Any = None,
+                   guest_user_id: int | None = None, guest_user_name: str | None = None,
+                   now: datetime | None = None) -> dict:
+    """Add `quantity` of an eligible dish directly into the host's shared cart."""
     row, cart, _ = _resolve_invite(conn, catalogue, secret, now=now, lock=True)
     restaurant = cart.restaurant
     assert restaurant is not None and cart.cart_id is not None
 
     dish = get_dish(catalogue, dish_id)
+    count = carts.parse_quantity(1 if quantity is None else quantity)
     if dish["restaurant_id"] != restaurant["id"]:
         raise ApiError(409, "GROUP_OTHER_RESTAURANT",
                        f"This shared cart is for {restaurant['name']}. Pick a dish from its menu.")
@@ -202,33 +213,41 @@ def add_via_invite(conn: psycopg.Connection, catalogue: Catalogue, secret: Any, 
             raise guardrails.violation_error(
                 guest_blocks, advice="This dish does not fit your dietary or allergen limits.")
 
+    added_cost = dish["price"] * count
     remaining = _remaining_budget(cart)
-    if remaining is not None and dish["price"] > remaining:
+    if remaining is not None and added_cost > remaining:
         raise ApiError(
             422, "OVER_BUDGET",
-            f"{dish['name']} (₹{dish['price']}) exceeds the remaining ₹{remaining} budget for this shared cart.")
+            f"{count} × {dish['name']} (₹{added_cost}) exceeds the remaining ₹{remaining} budget for this shared cart.")
 
     rows = conn.execute(
         "select dish_id, quantity from cart_items where cart_id = %s", (cart.cart_id,)).fetchall()
     already = next((r["quantity"] for r in rows if r["dish_id"] == dish["id"]), 0)
-    if already + 1 > carts.MAX_QUANTITY:
+    if already + count > carts.MAX_QUANTITY:
         raise ApiError(400, "INVALID_QUANTITY",
                        f"The cart already has {already} of this dish; the most is {carts.MAX_QUANTITY}.")
     if not already and len(rows) >= carts.MAX_LINES:
         raise ApiError(409, "CART_FULL",
                        f"A cart holds at most {carts.MAX_LINES} different dishes.")
 
+    actor = _clean_friend_name(friend_name, fallback=_clean_friend_name(guest_user_name))
     conn.execute(
         "insert into cart_items (cart_id, dish_id, quantity, unit_price) values (%s, %s, %s, %s) "
         "on conflict (cart_id, dish_id) do update set quantity = excluded.quantity, "
         "unit_price = excluded.unit_price",
-        (cart.cart_id, dish["id"], already + 1, dish["price"]))
+        (cart.cart_id, dish["id"], already + count, dish["price"]))
+    conn.execute(
+        "insert into cart_invite_events (cart_id, actor_name, dish_id, dish_name, quantity) "
+        "values (%s, %s, %s, %s, %s)",
+        (cart.cart_id, actor, dish["id"], dish["name"], count))
     conn.execute(
         "update carts set version = version + 1, updated_at = now() where id = %s",
         (cart.cart_id,))
     return {
         "added": True,
+        "actor_name": actor,
         "dish_id": dish["id"],
         "dish_name": dish["name"],
+        "quantity": count,
         "restaurant_name": restaurant["name"],
     }

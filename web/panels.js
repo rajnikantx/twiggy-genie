@@ -2,11 +2,20 @@
 import { $, el, api, rupees, confirmDialog } from "./dom.js";
 
 let hooks = { send() {}, note() {}, onTrack() {}, onProfileSaved() {}, onGroupClick() {}, onCartUpdated() {} };
+let cartEventsHydrated = false;
+const seenGroupEventIds = new Set();
+
+export function resetCartEvents() {
+  cartEventsHydrated = false;
+  seenGroupEventIds.clear();
+}
+
 export function initPanels(callbacks) {
   hooks = callbacks;
   $("#cart-clear")?.addEventListener("click", async () => {
     try {
       renderCart(await api("/api/cart", { method: "DELETE" }));
+      hooks.note("Cart cleared.");
     } catch (error) {
       hooks.note(error.message);
     }
@@ -63,11 +72,35 @@ export async function refreshCart() {
 
 async function changeQuantity(item, quantity) {
   try {
-    renderCart(await api(`/api/cart/items/${encodeURIComponent(item.dish_id)}`,
-      { method: "PUT", body: { quantity } }));
+    const updated = await api(`/api/cart/items/${encodeURIComponent(item.dish_id)}`,
+      { method: "PUT", body: { quantity } });
+    renderCart(updated);
+    if (quantity <= 0) {
+      hooks.note(`Cart updated: Removed ${item.name} from your cart.`);
+    } else {
+      const line = (updated.items || []).find((row) => row.dish_id === item.dish_id);
+      const priceText = line ? ` (${rupees(line.line_total)})` : "";
+      hooks.note(`Cart updated: ${item.name} quantity changed to ${quantity}${priceText}.`);
+    }
   } catch (error) {
     hooks.note(error.message);
     refreshCart();
+  }
+}
+
+function announceGroupEvents(cart) {
+  const events = cart?.group_events || [];
+  if (!cartEventsHydrated) {
+    for (const ev of events) seenGroupEventIds.add(ev.id);
+    cartEventsHydrated = true;
+    return;
+  }
+  for (const ev of events) {
+    if (seenGroupEventIds.has(ev.id)) continue;
+    seenGroupEventIds.add(ev.id);
+    const who = ev.actor_name || "A friend";
+    const qty = ev.quantity || 1;
+    hooks.note(`${who} added ${qty} × ${ev.dish_name} to your group cart.`);
   }
 }
 
@@ -78,6 +111,7 @@ export function renderCart(cart) {
   if (badge) badge.textContent = String(count);
   const clearBtn = $("#cart-clear");
   if (clearBtn) clearBtn.hidden = cart.is_empty;
+  announceGroupEvents(cart);
   if (hooks.onCartUpdated) hooks.onCartUpdated(cart);
 
   if (cart.is_empty) {

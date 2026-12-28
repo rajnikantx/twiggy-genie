@@ -5,8 +5,8 @@ import {
 } from "./chat_render.js";
 import {
   initPanels, refreshCart, trackOrder, resumeOrder, fillProfile, initProfileForm,
-  clearProfileStatus, refreshOrders, prefetchOrders, clearOrdersCache, initExplore,
-  refreshExplore, prefetchExplore, clearExploreCache,
+  clearProfileStatus, resetCartEvents, refreshOrders, prefetchOrders, clearOrdersCache,
+  initExplore, refreshExplore, prefetchExplore, clearExploreCache,
 } from "./panels.js";
 import { initHistory, refreshHistory, setActiveChat, setHistoryOpen, clearHistory } from "./history.js";
 import {
@@ -600,6 +600,7 @@ $("#logout").addEventListener("click", async () => {
   clearSuggestionsCache();
   stopSpeaking();
   stopGroup();
+  resetCartEvents();
   clearHistory();
   clearOrdersCache();
   clearExploreCache();
