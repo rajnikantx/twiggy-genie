@@ -173,6 +173,11 @@ def search_restaurants(
     limit_n = int(min(MAX_LIMIT, max(1, _number(limit, "limit") or DEFAULT_LIMIT)))
     cuisine_tokens = _tokens(cuisine) if cuisine else []
     query_tokens = _tokens(query) if query else []
+    # If the query matches actual dish names in the catalogue (e.g. "biryani", "dosa", "chaat"),
+    # require matching dishes rather than returning unrelated items from a restaurant whose name
+    # happens to contain that word (e.g. "Biryani Express 31", a Desserts shop).
+    query_matches_any_dish = bool(query_tokens) and any(
+        _contains_all(_key(dish["name"]), query_tokens) for dish in catalogue.dishes.values())
     # Extra allergens named in this request are added to the profile's, never swapped for them.
     strict_profile = {**profile, "allergens": [*(profile.get("allergens") or []), *extra_allergens]}
 
@@ -196,8 +201,11 @@ def search_restaurants(
         survivors["cuisine"] += len(menu)
 
         travel = geo.travel_minutes(geo.distance_km(profile, restaurant))
-        whole_restaurant_matches = bool(query_tokens) and _contains_all(
-            _key(restaurant["name"] + " " + restaurant["cuisine"]), query_tokens)
+        whole_restaurant_matches = (
+            bool(query_tokens)
+            and not query_matches_any_dish
+            and _contains_all(_key(restaurant["name"] + " " + restaurant["cuisine"]), query_tokens)
+        )
         # A closed restaurant can be listed (include_closed) but its dishes are
         # still judged on diet and allergens only, so the list stays useful.
         judged_as = {**restaurant, "is_open": True}

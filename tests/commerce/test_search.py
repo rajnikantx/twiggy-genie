@@ -364,3 +364,20 @@ def test_a_menu_can_be_asked_for_by_the_restaurants_exact_name(catalogue):
         with pytest.raises(ApiError) as missing:
             get_menu(catalogue, profile(), near)
         assert missing.value.status == 404 and missing.value.code == "NOT_FOUND"
+
+
+def test_dish_query_never_returns_unrelated_dishes_from_name_matching_restaurant(catalogue):
+    # R031 ("Biryani Express 31") in Bengaluru is a Desserts restaurant with zero biryani dishes.
+    blr = search_restaurants(catalogue, profile("nonveg", [], "Bengaluru"), query="biryani", limit=50)
+    assert all(rest["id"] != "R031" for rest in blr["restaurants"])
+    assert blr["restaurants"] == [] and blr["notes"]
+    # In a city that actually serves biryani (Hyderabad), every returned dish is a real biryani.
+    hyd = search_restaurants(catalogue, profile("nonveg", [], "Hyderabad"), query="biryani", limit=50)
+    assert hyd["restaurants"]
+    for rest in hyd["restaurants"]:
+        assert rest["matching_dishes"]
+        assert all("biryani" in d["name"].lower() for d in rest["matching_dishes"])
+    # Searching explicitly by restaurant name still finds Biryani Express 31.
+    by_name = search_restaurants(catalogue, profile("nonveg", [], "Bengaluru"),
+                                 query="Biryani Express 31", limit=10)
+    assert any(rest["id"] == "R031" for rest in by_name["restaurants"])
