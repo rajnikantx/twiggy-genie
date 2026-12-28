@@ -415,6 +415,8 @@ export function renderSafeguards(profile) {
     : "None";
   const budget = profile.budget ? rupees(profile.budget) : "No cap";
   const city = profile.city || "Bengaluru";
+  const topCity = $("#topbar-city-name");
+  if (topCity) topCity.textContent = city;
   renderCravings(city);
   list.replaceChildren(
     el("div", { class: "sg-row" },

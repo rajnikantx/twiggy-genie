@@ -90,6 +90,16 @@ body[data-view="app"] .topbar { min-height: 48px; padding: 5px 18px; background-
 .topbar-actions { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
 .who { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.city-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--card); color: var(--muted-foreground); font: inherit; font-size: 13px;
+  white-space: nowrap; cursor: pointer;
+  transition: background-color var(--fast), border-color var(--fast);
+}
+.city-pill strong { color: var(--foreground); font-weight: 700; }
+.city-pill:hover { background: var(--muted); border-color: var(--input-border); }
+
 .icon-btn {
   width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--border);
   background: var(--card); color: var(--foreground);

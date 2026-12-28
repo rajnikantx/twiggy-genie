@@ -84,6 +84,7 @@ $("#nav-profile").addEventListener("click", () => setPanel("profile"));
 $("#nav-orders").addEventListener("pointerenter", () => prefetchOrders());
 $("#nav-orders").addEventListener("click", () => setPanel("orders"));
 $("#safeguards-edit").addEventListener("click", () => setPanel("profile"));
+$("#topbar-city").addEventListener("click", () => { setPanel("profile"); $("#city")?.focus(); });
 
 let mintedMcpToken = "";
 function renderMcpModal() {

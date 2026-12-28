@@ -7,14 +7,14 @@
   <meta name="description" content="Twiggy Genie: order food in plain language. Genie finds dishes that fit your diet, allergies and budget, and orders only after you say yes.">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <!-- The ?v= number changes whenever the look changes, so no browser keeps old styles. -->
-  <link rel="stylesheet" href="/static/app.css?v=49">
+  <link rel="stylesheet" href="/static/app.css?v=50">
   <link rel="modulepreload" href="/static/dom.js">
   <link rel="modulepreload" href="/static/chat_render.js">
   <link rel="modulepreload" href="/static/panels.js">
   <link rel="modulepreload" href="/static/history.js">
   <link rel="modulepreload" href="/static/voice.js">
   <link rel="modulepreload" href="/static/group.js">
-  <script type="module" src="/static/app.js?v=49"></script>
+  <script type="module" src="/static/app.js?v=50"></script>
 </head>
 <body data-view="loading">
   <header class="topbar">
@@ -28,6 +28,9 @@
     <div class="topbar-actions">
       <button type="button" id="nav-login" class="btn quiet only-out" data-auth="login">Log in</button>
       <button type="button" id="nav-signup" class="btn primary only-out" data-auth="signup">Get started</button>
+      <button type="button" id="topbar-city" class="city-pill only-app" title="Change delivery city">
+        <span>Delivering in</span> <strong id="topbar-city-name">Bengaluru</strong>
+      </button>
       <button type="button" id="theme" class="icon-btn only-app" aria-label="Switch between light and dark" title="Switch light or dark mode">
         <svg class="theme-sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" hidden>
           <circle cx="12" cy="12" r="4"></circle>
