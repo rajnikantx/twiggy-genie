@@ -326,9 +326,11 @@ _BROWSE = re.compile(
     r"\b(?:list|show|browse|display|see|name)\b"
     r"|\b(?:let me know|tell me|check if|see if|find out|just asking|just checking|wondering if|know if|know what)\b"
     r"|\b(?:do you have|if you have|you have|is there|are there|got any|any options)\b"
-    r"|\b(?:all(?: the)?|open|available)\s+(?:restaurants?|menus?|dishes|options)\b"
-    r"|\b(?:dikhao|dikha|batao|bata do|list karo)\b"
-    r"|दिखाओ|बताओ|लिस्ट")
+    r"|\b(?:all(?: the)?|open|available|other|more|what|which)\s+(?:restaurants?|menus?|dishes|items|options)\b"
+    r"|^\s*(?:other\s+|more\s+)?(?:dishes|items|menu|menus|restaurants|options)\b"
+    r"|\b(?:menu\s+(?:of|for|from|at)|dishes\s+(?:from|at|in|of)|items\s+(?:from|at|in|of))\b"
+    r"|\b(?:dikhao|dikha|batao|bata do|list karo|aur kya|kya kya)\b"
+    r"|दिखाओ|बताओ|लिस्ट|और क्या")
 _ADD_ACTION = re.compile(
     r"\b(?:order|add|get me|buy|bring|place|swap|replace|remove|mangwa\w*|bhej\w*)\b|ऑर्डर|मंगवा")
 

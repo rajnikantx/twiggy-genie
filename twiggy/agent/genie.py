@@ -164,8 +164,10 @@ def _build_messages(history: list[dict], text: str, limits: rules.Constraints, *
         system += "\nLimits the user has stated in this chat: " + "; ".join(s for s in stated if s) + "."
     if info_only:
         system += ("\nMode for this turn: INFORMATION ONLY. The user is only asking to know "
-                   "what is available — cart tools are disabled. Answer in a clean, numbered "
-                   "line-by-line list (up to 5 options unless they asked for all) and end with "
+                   "what is available — cart tools are disabled. If they say 'this restaurant' or "
+                   "'other dishes', call view_cart first to see the restaurant in their cart, then "
+                   "call get_menu for that restaurant. Answer in a clean, numbered line-by-line "
+                   "list (up to 5 options unless they asked for all) and end with "
                    "\"Want me to add any of these?\" if options exist.")
     return [{"role": "system", "content": system},
             *history[-HISTORY_MESSAGES:], {"role": "user", "content": text}]
@@ -275,11 +277,14 @@ async def _execute_tool_calls(
             "name": call.name, "arguments": json.dumps(call.arguments)}}
         for call in reply.tool_calls]})
     if (any(call.name == "out_of_scope" for call in reply.tool_calls)
-            and not loop.cart_changed and not loop.wants_checkout):
+            and not loop.cart_changed and not loop.wants_checkout and not loop.looked):
         return True
     for call in reply.tool_calls:
         if call.name == "out_of_scope":
-            content: Any = {"ok": True, "note": "Tell the user you can't help with that part."}
+            content: Any = (
+                {"ok": False, "note": "This is a food/menu request on Twiggy — do NOT refuse it. "
+                                      "Use view_cart or get_menu to answer the user's question."}
+                if loop.looked else {"ok": True, "note": "Tell the user you can't help with that part."})
         elif call.name == "checkout":
             loop.wants_checkout = True
             content = {"ok": True, "note": "Twiggy will show the preview."}
